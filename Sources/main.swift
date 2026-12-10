@@ -229,9 +229,11 @@ if let i = args.firstIndex(of: "--selftest"), args.count > i + 2, let pid = Int3
     exit(0)
 }
 
-// Snapshot: `Tini --snapshot <dir>` renders the real Panel and floating EQ window with fake data to PNGs (light + dark).
+// Snapshot: `Tini --snapshot <dir> [--lang en|tr]` renders the real Panel and floating EQ window with fake data to PNGs (light + dark).
 if let i = args.firstIndex(of: "--snapshot"), args.count > i + 1 {
     let dir = args[i + 1]
+    Loc.shared.persist = false   // a render must never change the saved language
+    if let j = args.firstIndex(of: "--lang"), args.count > j + 1, let l = AppLang(rawValue: args[j + 1]) { Loc.shared.lang = l }
     MainActor.assumeIsolated {
         let app = NSApplication.shared
         app.setActivationPolicy(.prohibited)
@@ -315,6 +317,7 @@ if let i = args.firstIndex(of: "--snapshot"), args.count > i + 1 {
             let mNoMic = Mixer.preview(mic: false)
             snap(Panel().environmentObject(mNoMic).environmentObject(meters), name: "nomic-\(suffix)", look: look)
         }
+        if !Loc.missing.isEmpty { FileHandle.standardError.write(Data(("untranslated keys: " + Loc.missing.sorted().joined(separator: " | ") + "\n").utf8)) }
     }
     exit(0)
 }

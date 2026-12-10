@@ -1,0 +1,4 @@
+CFBundleDisplayName = "Tını";
+NSAudioCaptureUsageDescription = "Tını, her uygulamanın sesini ayrı ayarlamak ve istediğin cihaza yönlendirmek için uygulama seslerini yakalar. Ses kaydedilmez.";
+NSBluetoothAlwaysUsageDescription = "Tını, \"AirPods telefonda kalsın\" açıkken AirPods'un Mac'e kendiliğinden bağlanmasını engellemek için Bluetooth bağlantılarını izler.";
+NSMicrophoneUsageDescription = "Tını, Sistem kartındaki giriş seviye göstergesi için mikrofon seviyesini okur. Ses kaydedilmez.";

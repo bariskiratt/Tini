@@ -207,7 +207,7 @@ final class AUProcessor {
             default: unitStr = ""
             }
             guard info.maxValue > info.minValue else { return nil }
-            return AUParamInfo(id: pid, name: name.isEmpty ? "Parametre \(pid)" : name,
+            return AUParamInfo(id: pid, name: name.isEmpty ? Lf("Parametre %d", Int(pid)) : name,
                                min: info.minValue, max: info.maxValue, defaultValue: info.defaultValue, unitName: unitStr)
         }
     }

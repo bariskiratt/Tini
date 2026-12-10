@@ -147,6 +147,7 @@ struct Logo: View {
 struct Panel: View {
     @EnvironmentObject var mixer: Mixer
     @EnvironmentObject var meters: Meters
+    @ObservedObject private var loc = Loc.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: Col.pad) {
@@ -154,6 +155,7 @@ struct Panel: View {
             AppsCard()
             if let err = mixer.lastError { errorBanner(err) }
         }
+        .id(loc.lang)   // language switch: rebuild the whole tree so every L() string re-renders
         .padding(Col.pad)
         .frame(width: Col.panelW)
         .background {
@@ -193,7 +195,7 @@ struct Panel: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(closed ? "Sistem satırlarını aç (Çıkış, Giriş, Ses efektleri)" : "Sistem satırlarını daralt")
+            .help(closed ? L("Sistem satırlarını aç (Çıkış, Giriş, Ses efektleri)") : L("Sistem satırlarını daralt"))
             if closed { OutputBadge() }
             if let toast = mixer.statusToast {
                 Text(toast)
@@ -204,12 +206,13 @@ struct Panel: View {
                 Image(systemName: "phone.down.waves.left.and.right")
                     .font(.system(size: T.small, weight: .medium))
                     .foregroundStyle(Palette.accent)
-                    .help("Otomatik kısma etkin: görüşme sürerken medya %25'e kısıldı")
+                    .help(L("Otomatik kısma etkin: görüşme sürerken medya %25'e kısıldı"))
             }
             Spacer(minLength: Col.gap)
             HStack(spacing: 4) {
+            LangSwitch()
             ProfilesMenu()
-            PlainIconButton(symbol: "arrow.counterclockwise", help: "Tüm uygulama ayarlarını sıfırla") {
+            PlainIconButton(symbol: "arrow.counterclockwise", help: L("Tüm uygulama ayarlarını sıfırla")) {
                 mixer.resetAll()
                 EQWindowManager.shared.closeAll()
                 AUWindowManager.shared.closeAll()
@@ -219,7 +222,7 @@ struct Panel: View {
 
             SettingsMenuButton()
 
-            PlainIconButton(symbol: "power", help: "Tını'dan çık") {
+            PlainIconButton(symbol: "power", help: L("Tını'dan çık")) {
                 EQWindowManager.shared.closeAll()
                 AUWindowManager.shared.closeAll()
                 mixer.stopAll()
@@ -239,11 +242,11 @@ struct Panel: View {
                 .font(.system(size: T.small))
                 .foregroundStyle(.primary)
                 .fixedSize(horizontal: false, vertical: true)
-                .help("Ayrıntı: \(err.code)")
+                .help(Lf("Ayrıntı: %@", err.code))
             Spacer(minLength: 0)
             if err.permission {
                 Button { NSWorkspace.shared.open(Problem.privacyURL) } label: {
-                    Text("Sistem Ayarları'nı aç")
+                    Text(L("Sistem Ayarları'nı aç"))
                         .font(.system(size: T.small, weight: .medium))
                         .padding(.horizontal, 8)
                         .frame(height: Col.ctlH)
@@ -253,9 +256,9 @@ struct Panel: View {
                 }
                 .buttonStyle(.plain)
                 .fixedSize()
-                .help("Gizlilik ve Güvenlik › Ses Kaydı bölümünü açar")
+                .help(L("Gizlilik ve Güvenlik › Ses Kaydı bölümünü açar"))
             }
-            PlainIconButton(symbol: "xmark", size: T.small, help: "Kapat") { mixer.lastError = nil }
+            PlainIconButton(symbol: "xmark", size: T.small, help: L("Kapat")) { mixer.lastError = nil }
         }
         .padding(.horizontal, Col.pad).padding(.vertical, Col.pad)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.cardFill))
@@ -277,37 +280,41 @@ struct SettingsMenuButton: View {
             .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(hover ? Palette.controlHover : .clear))
             .frame(width: Col.hit, height: Col.hit)
             .overlay {
-                NativeMenuTrigger(help: "Ayarlar (Açılışta başlat, Otomatik kısma, AirPods kilidi, Global kısayollar, Favori ekle)") {
+                NativeMenuTrigger(help: L("Ayarlar (Açılışta başlat, Otomatik kısma, AirPods kilidi, Global kısayollar, Favori ekle)")) {
                     [
-                        .item(title: "Açılışta başlat", symbol: "power.circle", checked: mixer.launchAtLogin) {
+                        .item(title: L("Açılışta başlat"), symbol: "power.circle", checked: mixer.launchAtLogin) {
                             mixer.setLaunchAtLogin(!mixer.launchAtLogin)
                         },
-                        .item(title: "Görüşmede otomatik kıs (Ducking)", symbol: "phone.down.waves.left.and.right",
+                        .item(title: L("Görüşmede otomatik kıs (Ducking)"), symbol: "phone.down.waves.left.and.right",
                               checked: mixer.duckingEnabled) {
                             mixer.setDucking(!mixer.duckingEnabled)
                         },
-                        .item(title: "AirPods telefonda kalsın (Mac'e bağlanmasın)", symbol: "iphone",
+                        .item(title: L("AirPods telefonda kalsın (Mac'e bağlanmasın)"), symbol: "iphone",
                               checked: mixer.airPodsMode == .phone) {
                             mixer.setAirPodsMode(mixer.airPodsMode == .phone ? .off : .phone)
                         },
-                        .item(title: "AirPods Mac'te kalsın (telefona kaymasın)", symbol: "laptopcomputer",
+                        .item(title: L("AirPods Mac'te kalsın (telefona kaymasın)"), symbol: "laptopcomputer",
                               checked: mixer.airPodsMode == .mac) {
                             mixer.setAirPodsMode(mixer.airPodsMode == .mac ? .off : .mac)
                         },
-                        .item(title: "Global kısayollar (⌃⌥T, ⌃⌥M, ⌃⌥↑↓)", symbol: "keyboard",
+                        .item(title: L("Global kısayollar (⌃⌥T, ⌃⌥M, ⌃⌥↑↓)"), symbol: "keyboard",
                               checked: mixer.hotkeysEnabled) {
                             mixer.setHotkeysEnabled(!mixer.hotkeysEnabled)
                         },
                         .divider,
-                        .submenu(title: "Favori ekle", items: favoriteItems),
+                        .submenu(title: L("Favori ekle"), items: favoriteItems),
+                        .submenu(title: L("Dil"), items: [
+                            .item(title: "Türkçe", checked: Loc.shared.lang == .tr) { Loc.shared.lang = .tr },
+                            .item(title: "English", checked: Loc.shared.lang == .en) { Loc.shared.lang = .en },
+                        ]),
                         .divider,
-                        .item(title: "Tüm ayarları sıfırla", symbol: "arrow.counterclockwise",
+                        .item(title: L("Tüm ayarları sıfırla"), symbol: "arrow.counterclockwise",
                               disabled: mixer.settings.isEmpty && !mixer.currentSystemEQ.eqShaped) {
                             mixer.resetAll()
                             EQWindowManager.shared.closeAll()
                             AUWindowManager.shared.closeAll()
                         },
-                        .item(title: "Tını'dan çık", symbol: "power") {
+                        .item(title: L("Tını'dan çık"), symbol: "power") {
                             EQWindowManager.shared.closeAll()
                             AUWindowManager.shared.closeAll()
                             mixer.stopAll()
@@ -322,7 +329,7 @@ struct SettingsMenuButton: View {
     /// Pin any listed audio app as a favorite (stays listed and on top even when closed).
     private var favoriteItems: [PopupItem] {
         let candidates = mixer.apps.filter { !mixer.favorites.contains($0.id) }
-        if candidates.isEmpty { return [.item(title: "Eklenebilecek uygulama yok", disabled: true) {}] }
+        if candidates.isEmpty { return [.item(title: L("Eklenebilecek uygulama yok"), disabled: true) {}] }
         return candidates.map { app in .item(title: app.name, symbol: "star") { mixer.toggleFavorite(app.id) } }
     }
 }
@@ -338,7 +345,7 @@ struct ProfilesMenu: View {
     var body: some View {
         if saving {
             HStack(spacing: 4) {
-                TextField("Profil adı", text: $name)
+                TextField(L("Profil adı"), text: $name)
                     .textFieldStyle(.plain)
                     .font(.system(size: T.small, weight: .medium))
                     .focused($focused)
@@ -348,18 +355,18 @@ struct ProfilesMenu: View {
                     }
                     .onExitCommand { saving = false }
                     .onAppear {
-                        name = "Profil \(mixer.profiles.count + 1)"
+                        name = Lf("Profil %d", mixer.profiles.count + 1)
                         DispatchQueue.main.async { focused = true }
                     }
                     .padding(.horizontal, 8)
                     .frame(width: 120, height: Col.ctlH)
                     .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Palette.controlFill))
                     .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Palette.accent, lineWidth: 1))
-                PlainIconButton(symbol: "checkmark", size: T.small, tint: Palette.accent, help: "Kaydet") {
+                PlainIconButton(symbol: "checkmark", size: T.small, tint: Palette.accent, help: L("Kaydet")) {
                     saving = false
                     mixer.saveCurrentProfile(name)
                 }
-                PlainIconButton(symbol: "xmark", size: T.micro, help: "İptal") { saving = false }
+                PlainIconButton(symbol: "xmark", size: T.micro, help: L("İptal")) { saving = false }
             }
         } else {
             let active = mixer.activeProfileName
@@ -369,7 +376,7 @@ struct ProfilesMenu: View {
                     .imageScale(.small)
                     .foregroundStyle(active != nil ? Palette.accent : hover ? Color.primary : Color.secondary)
                 if let active {
-                    Text(active)
+                    Text(L(active))
                         .font(.system(size: T.small))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -382,9 +389,9 @@ struct ProfilesMenu: View {
             .contentShape(Rectangle())
             .onHover { hover = $0 }
             .overlay {
-                NativeMenuTrigger(help: "Profiller: tek tıkla ses düzeni değiştir veya mevcut düzeni kaydet") {
+                NativeMenuTrigger(help: L("Profiller: tek tıkla ses düzeni değiştir veya mevcut düzeni kaydet")) {
                     var list: [PopupItem] = BuiltInProfile.allCases.map { p in
-                        .item(title: p.rawValue, symbol: p.symbol, checked: mixer.activeProfileName == p.rawValue) {
+                        .item(title: L(p.rawValue), symbol: p.symbol, checked: mixer.activeProfileName == p.rawValue) {
                             mixer.applyBuiltInProfile(p)
                         }
                     }
@@ -395,12 +402,12 @@ struct ProfilesMenu: View {
                                 mixer.applyProfile(p)
                             }
                         }
-                        list.append(.submenu(title: "Kayıtlı profili sil", items: mixer.profiles.map { p in
+                        list.append(.submenu(title: L("Kayıtlı profili sil"), items: mixer.profiles.map { p in
                             .item(title: p.name) { mixer.deleteProfile(p.name) }
                         }))
                     }
                     list.append(.divider)
-                    list.append(.item(title: "Mevcut düzeni kaydet…", symbol: "plus") {
+                    list.append(.item(title: L("Mevcut düzeni kaydet…"), symbol: "plus") {
                         saving = true
                     })
                     return list
@@ -422,13 +429,13 @@ struct OutputBadge: View {
             Image(systemName: dev?.symbol() ?? "hifispeaker")
                 .font(.system(size: T.small, weight: .medium))
                 .foregroundStyle(.secondary)
-            Text(dev?.name ?? "Çıkış yok")
+            Text(dev?.name ?? L("Çıkış yok"))
                 .font(.system(size: T.small))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
             MiniMeter(level: mixer.outputMuted ? 0 : meters.system)
-            Text(mixer.outputMuted ? "sessizde" : mixer.outputVolume.map { "%\(Int(($0 * 100).rounded()))" } ?? "")
+            Text(mixer.outputMuted ? L("sessizde") : mixer.outputVolume.map { Lpct(Int(($0 * 100).rounded())) } ?? "")
                 .font(.system(size: T.small).monospacedDigit())
                 .foregroundStyle(.secondary)
         }
@@ -437,7 +444,7 @@ struct OutputBadge: View {
         .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(hover ? Palette.controlHover : .clear))
         .onHover { hover = $0 }
         .overlay {
-            NativeMenuTrigger(help: "Sistem çıkışı: \(dev?.name ?? "yok"). Tıkla: çıkış cihazını değiştir") {
+            NativeMenuTrigger(help: Lf("Sistem çıkışı: %@. Tıkla: çıkış cihazını değiştir", dev?.name ?? L("yok"))) {
                 mixer.outputs.map { d in
                     .item(title: d.name, symbol: d.symbol(), checked: d.id == mixer.defaultOutput) { mixer.setDefaultOutput(d.id) }
                 }
@@ -522,7 +529,7 @@ struct SectionBox<Content: View>: View {
                                 .foregroundStyle(.secondary)
                                 .frame(width: Col.icon)
                         }
-                        Text(title)
+                        Text(L(title))
                             .font(.system(size: T.body, weight: .semibold))
                             .foregroundStyle(.primary)
                         if closed && !collapsedNote.isEmpty {
@@ -537,7 +544,7 @@ struct SectionBox<Content: View>: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(closed ? "\(title) bölümünü aç" : "\(title) bölümünü daralt")
+                .help(closed ? Lf("%@ bölümünü aç", L(title)) : Lf("%@ bölümünü daralt", L(title)))
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 if !closed {
@@ -569,9 +576,9 @@ struct SectionBox<Content: View>: View {
             HStack(spacing: 0) {
                 Text(columns.volume)
                     .frame(width: unity)
-                Text("Yükselt")
+                Text(L("Yükselt"))
                     .frame(width: Col.slider - unity)
-                    .help("Kaydırıcının sağ yarısı yükseltme bölgesi: %100–%200 (yumuşak sınırlayıcı ile)")
+                    .help(L("Kaydırıcının sağ yarısı yükseltme bölgesi: %100–%200 (yumuşak sınırlayıcı ile)"))
             }
             .frame(width: Col.slider)
             Color.clear.frame(width: Col.gap + Col.pct, height: 1)
@@ -621,16 +628,16 @@ struct SystemCard<Header: View>: View {
     private var rows: some View {
         let sysOpen = mixer.expandedFX == Mixer.systemEQID
         let seq = mixer.currentSystemEQ
-        let outDevName = mixer.outputs.first { $0.id == mixer.defaultOutput }?.name ?? "Çıkış"
+        let outDevName = mixer.outputs.first { $0.id == mixer.defaultOutput }?.name ?? L("Çıkış")
 
         return VStack(spacing: 0) {
-                SystemRow(name: "Çıkış", symbol: "hifispeaker.fill", level: meters.system, hold: meters.systemHold,
-                          value: mixer.outputVolume, muted: mixer.outputMuted, muteHelp: "Çıkışı sessize al",
+                SystemRow(name: L("Çıkış"), symbol: "hifispeaker.fill", level: meters.system, hold: meters.systemHold,
+                          value: mixer.outputVolume, muted: mixer.outputMuted, muteHelp: L("Çıkışı sessize al"),
                           onMute: mixer.toggleOutputMute, onSet: mixer.setOutputVolume,
                           devices: mixer.outputs, selected: mixer.defaultOutput, input: false,
                           onDevice: mixer.setDefaultOutput,
-                          meterHelp: "Sistem çıkışı: çalan tüm seslerin gerçek toplamı",
-                          fxState: (open: sysOpen, active: seq.eqActive, help: sysOpen ? "Sistem EQ'yu gizle" : "Sistem çıkışı EQ ve Kulaklık AutoEQ profilleri", action: {
+                          meterHelp: L("Sistem çıkışı: çalan tüm seslerin gerçek toplamı"),
+                          fxState: (open: sysOpen, active: seq.eqActive, help: sysOpen ? L("Sistem EQ'yu gizle") : L("Sistem çıkışı EQ ve Kulaklık AutoEQ profilleri"), action: {
                               withAnimation(.easeOut(duration: 0.14)) {
                                   mixer.expandedFX = sysOpen ? nil : Mixer.systemEQID
                               }
@@ -638,15 +645,15 @@ struct SystemCard<Header: View>: View {
                 if sysOpen {
                     SystemEQTray(deviceName: outDevName)
                 }
-                SystemRow(name: "Giriş", symbol: "mic.fill", level: mixer.micAuthorized ? meters.input : nil, hold: meters.inputHold,
-                          value: mixer.inputVolume, muted: mixer.inputMuted, muteHelp: "Mikrofonu sessize al",
+                SystemRow(name: L("Giriş"), symbol: "mic.fill", level: mixer.micAuthorized ? meters.input : nil, hold: meters.inputHold,
+                          value: mixer.inputVolume, muted: mixer.inputMuted, muteHelp: L("Mikrofonu sessize al"),
                           onMute: mixer.toggleInputMute, onSet: mixer.setInputVolume,
                           devices: mixer.inputs, selected: mixer.defaultInput, input: true,
                           onDevice: mixer.setDefaultInput,
-                          meterHelp: "Mikrofon seviyesi",
+                          meterHelp: L("Mikrofon seviyesi"),
                           askMic: askMic)
-                SystemRow(name: "Ses efektleri", symbol: "bell.fill", level: nil,
-                          value: mixer.alertVolume, muted: (mixer.alertVolume ?? 1) == 0, muteHelp: "Uyarı seslerini kapat",
+                SystemRow(name: L("Ses efektleri"), symbol: "bell.fill", level: nil,
+                          value: mixer.alertVolume, muted: (mixer.alertVolume ?? 1) == 0, muteHelp: L("Uyarı seslerini kapat"),
                           onMute: mixer.toggleAlertMute, onSet: mixer.setAlertVolume,
                           devices: mixer.outputs, selected: mixer.effectsOutput, input: false,
                           onDevice: mixer.setEffectsOutput)
@@ -734,8 +741,8 @@ struct SystemEQTray: View {
 
         Drawer {
             DrawerRow(on: on,
-                      switchHelp: !seq.eqShaped ? "Düz (Kapalı): kulaklık profili veya bant ayarla"
-                          : on ? "Sistem EQ açık (\(deviceName)). Tıkla: kapat" : "Sistem EQ kapalı. Tıkla: aç",
+                      switchHelp: !seq.eqShaped ? L("Düz (Kapalı): kulaklık profili veya bant ayarla")
+                          : on ? Lf("Sistem EQ açık (%@). Tıkla: kapat", deviceName) : L("Sistem EQ kapalı. Tıkla: aç"),
                       onToggle: {
                           if seq.eqShaped {
                               mixer.updateSystemEQ { $0.eqOff = $0.eqOn ? true : nil }
@@ -743,14 +750,14 @@ struct SystemEQTray: View {
                               withAnimation(.easeOut(duration: 0.14)) { showInline.toggle() }
                           }
                       }) {
-                InlineToggleTitle(text: "Sistem EQ", detail: "AutoEQ", on: on, open: showInline) {
+                InlineToggleTitle(text: L("Sistem EQ"), detail: "AutoEQ", on: on, open: showInline) {
                     withAnimation(.easeOut(duration: 0.14)) { showInline.toggle() }
                 }
-                .help("\(deviceName) cihazı için otomatik hatırlanan 10 bantlı sistem ekolayzırı")
+                .help(Lf("%@ cihazı için otomatik hatırlanan 10 bantlı sistem ekolayzırı", deviceName))
             } mid: {
                 PlainIconButton(symbol: "arrow.up.forward.square",
                                 tint: EQWindowManager.shared.isOpen(Mixer.systemEQID) ? Palette.accent : nil,
-                                help: "Sistem EQ'sunu ayrı yüzen pencerede aç") {
+                                help: L("Sistem EQ'sunu ayrı yüzen pencerede aç")) {
                     EQWindowManager.shared.open(appID: Mixer.systemEQID, mixer: mixer)
                 }
             } main: {
@@ -810,7 +817,7 @@ struct SystemRow: View {
             if let level {
                 MeterBar(level: muted ? 0 : level, hold: muted ? 0 : hold, help: meterHelp)
             } else if askMic != nil {
-                MeterBar(level: 0, placeholder: true, help: "Giriş seviyesi için mikrofon izni gerekiyor")
+                MeterBar(level: 0, placeholder: true, help: L("Giriş seviyesi için mikrofon izni gerekiyor"))
             } else {
                 Color.clear.frame(width: Col.meter, height: 1)   // alert sounds have no own level; they show on Çıkış
             }
@@ -827,14 +834,14 @@ struct SystemRow: View {
                     .lineLimit(1)
                 if let askMic {
                     Button(action: askMic) {
-                        Text("İzin ver")
+                        Text(L("İzin ver"))
                             .font(.system(size: T.small))
                             .foregroundStyle(Palette.accentText)
                             .underline()
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help("Giriş seviye göstergesi için mikrofon izni ister. Ses kaydedilmez.")
+                    .help(L("Giriş seviye göstergesi için mikrofon izni ister. Ses kaydedilmez."))
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -843,20 +850,20 @@ struct SystemRow: View {
                 MuteButton(muted: muted, level: v, input: input, help: muteHelp, action: onMute)
                 LevelSlider(value: Double(v), maxValue: 1, boost: false, muted: muted) { onSet(Float($0)) }
                     .frame(width: Col.slider)
-                    .help("\(name) ses seviyesi")
+                    .help(Lf("%@ ses seviyesi", name))
                 PercentText(value: v, muted: muted)
             } else {
-                Text("Yazılım ses ayarı yok")
+                Text(L("Yazılım ses ayarı yok"))
                     .font(.system(size: T.small))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .frame(width: Col.volume, alignment: .center)
             }
 
-            DevicePopup(title: dev?.name ?? "Seçilmedi",
+            DevicePopup(title: dev?.name ?? L("Seçilmedi"),
                         symbol: dev?.symbol(input: input) ?? "questionmark",
                         highlighted: false,
-                        help: dev?.name ?? "Cihaz seçilmedi",
+                        help: dev?.name ?? L("Cihaz seçilmedi"),
                         width: Col.device,
                         items: {
                             devices.map { d in
@@ -869,7 +876,7 @@ struct SystemRow: View {
             if let fx = fxState {
                 FXChevronButton(open: fx.open, active: fx.active, help: fx.help, action: fx.action)
             } else {
-                FXChevronButton(open: false, active: false, help: "\(name) satırında efekt yok", enabled: false) {}
+                FXChevronButton(open: false, active: false, help: Lf("%@ satırında efekt yok", name), enabled: false) {}
             }
         }
         .frame(height: Col.rowH)
@@ -883,16 +890,16 @@ struct AppsCard: View {
 
     var body: some View {
         SectionBox(title: "Uygulamalar",
-                   columns: mixer.apps.isEmpty ? ("", "", "") : ("Ses", "Çıkış", "FX"),
+                   columns: mixer.apps.isEmpty ? ("", "", "") : (L("Ses"), L("Çıkış"), "FX"),
                    collapsedNote: mixer.summary, symbol: "square.grid.2x2", boostZone: true) {
             if mixer.apps.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "waveform")
                         .font(.system(size: T.hero, weight: .medium))
                         .foregroundStyle(.tertiary)
-                    Text("Ses kullanan uygulama yok")
+                    Text(L("Ses kullanan uygulama yok"))
                         .font(.system(size: T.body, weight: .medium))
-                    Text("Bir uygulama ses açınca burada belirir. ★ ile sabitlediğin uygulamalar hep listede kalır.")
+                    Text(L("Bir uygulama ses açınca burada belirir. ★ ile sabitlediğin uygulamalar hep listede kalır."))
                         .font(.system(size: T.small))
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -960,11 +967,11 @@ struct AppRow: View {
                     .padding(.horizontal, 4).contentShape(Rectangle()).padding(.horizontal, -4)   // 24×24 hit area, 16 pt column
             }
             .buttonStyle(.plain)
-            .help(fav ? "Sabitlemeyi kaldır" : "Sabitle: hep listede ve en üstte kalsın")
+            .help(fav ? L("Sabitlemeyi kaldır") : L("Sabitle: hep listede ve en üstte kalsın"))
 
             MeterBar(level: s.muted ? 0 : (meters.levels[app.id] ?? 0),
                      hold: s.muted ? 0 : (meters.holds[app.id] ?? 0),
-                     help: app.isPlaying ? "Anlık ses seviyesi" : app.isRunning ? "Boşta — şu an ses çalmıyor" : "Kapalı")
+                     help: app.isPlaying ? L("Anlık ses seviyesi") : app.isRunning ? L("Boşta — şu an ses çalmıyor") : L("Kapalı"))
 
             Group {
                 if let icon = app.icon { Image(nsImage: icon).resizable().interpolation(.high) }
@@ -992,7 +999,7 @@ struct AppRow: View {
                 mixer.update(app.id) { $0.gain = g }
             }
             .frame(width: Col.slider)
-            .help(app.isRunning ? "Ses seviyesi (%0–%100 normal, %100–%200 yükseltme). %100'de yapışır." : "\(app.name) kapalı. Ayar açılınca uygulanır.")
+            .help(app.isRunning ? L("Ses seviyesi (%0–%100 normal, %100–%200 yükseltme). %100'de yapışır.") : Lf("%@ kapalı. Ayar açılınca uygulanır.", app.name))
             .compositingGroup()
             .opacity(app.isRunning ? 1 : 0.6)
 
@@ -1000,17 +1007,17 @@ struct AppRow: View {
                 .opacity(dim)
                 .contentShape(Rectangle())
                 .onTapGesture(count: 2) { mixer.update(app.id) { $0.gain = 1 } }
-                .help("Çift tıkla: %100'e döndür")
+                .help(L("Çift tıkla: %100'e döndür"))
 
-            DevicePopup(title: routed?.name ?? "Sistem çıkışı",
+            DevicePopup(title: routed?.name ?? L("Sistem çıkışı"),
                         symbol: routed?.symbol() ?? "arrow.uturn.up",
                         highlighted: routed != nil,
-                        help: routed.map { "\($0.name) cihazına yönlendirildi" } ?? "Sistem çıkışını izliyor",
+                        help: routed.map { Lf("%@ cihazına yönlendirildi", $0.name) } ?? L("Sistem çıkışını izliyor"),
                         width: Col.device,
                         dimmed: !app.isPlaying,
                         items: {
                             var list: [PopupItem] = [
-                                .item(title: "Sistem çıkışı", symbol: "arrow.uturn.up", checked: s.deviceUID == nil) {
+                                .item(title: L("Sistem çıkışı"), symbol: "arrow.uturn.up", checked: s.deviceUID == nil) {
                                     mixer.update(app.id) { $0.deviceUID = nil }
                                 },
                                 .divider
@@ -1035,23 +1042,23 @@ struct AppRow: View {
     }
 
     private func muteHelp(_ s: AppSetting) -> String {
-        if let rem = mixer.timedMuteRemaining(app.id) { return "Süreli sessizde (\(rem) kaldı). Tıkla: sesi aç" }
-        return s.muted ? "Sesi aç" : "Sessize al"
+        if let rem = mixer.timedMuteRemaining(app.id) { return Lf("Süreli sessizde (%@ kaldı). Tıkla: sesi aç", rem) }
+        return s.muted ? L("Sesi aç") : L("Sessize al")
     }
 
     private func rowTooltip(_ s: AppSetting, routed: AudioDevice?) -> String {
         var parts = [app.name]
-        if !app.isRunning { parts.append("kapalı") }
-        else if let rem = mixer.timedMuteRemaining(app.id) { parts.append("süreli sessiz (\(rem))") }
-        else if s.muted { parts.append("sessizde") }
-        else if app.isPlaying { parts.append("çalıyor") }
-        else { parts.append("boşta") }
+        if !app.isRunning { parts.append(L("kapalı")) }
+        else if let rem = mixer.timedMuteRemaining(app.id) { parts.append(Lf("süreli sessiz (%@)", rem)) }
+        else if s.muted { parts.append(L("sessizde")) }
+        else if app.isPlaying { parts.append(L("çalıyor")) }
+        else { parts.append(L("boşta")) }
         if s.driveActive { parts.append("Overdrive \(s.driveMultiplier)×") }
-        if s.compActive { parts.append("Kompresör") }
-        if s.eqActive { parts.append("EQ: \(mixer.presetName(s))") }
-        else if s.eqShaped { parts.append("EQ kapalı") }
-        if let au = s.auEffect, s.auActive { parts.append(au.name) }
-        if abs(s.balanceValue) >= 0.05 { parts.append(s.balanceValue < 0 ? "Sol" : "Sağ") }
+        if s.compActive { parts.append(L("Kompresör")) }
+        if s.eqActive { parts.append("EQ: \(L(mixer.presetName(s)))") }
+        else if s.eqShaped { parts.append(L("EQ kapalı")) }
+        if let au = s.auEffect, s.auActive { parts.append(L(au.name)) }
+        if abs(s.balanceValue) >= 0.05 { parts.append(s.balanceValue < 0 ? L("Sol") : L("Sağ")) }
         if let routed { parts.append(routed.name) }
         return parts.joined(separator: " · ")
     }
@@ -1059,49 +1066,49 @@ struct AppRow: View {
     private func fxTooltip(_ s: AppSetting) -> String {
         var active: [String] = []
         if s.driveActive { active.append("Overdrive \(s.driveMultiplier)×") }
-        if s.compActive { active.append("Kompresör") }
-        if s.eqActive { active.append("EQ (\(mixer.presetName(s)))") }
-        if let au = s.auEffect, s.auActive { active.append(au.name) }
-        if abs(s.balanceValue) >= 0.05 { active.append("Denge") }
-        if expanded { return "Efektleri gizle" }
-        return active.isEmpty ? "Efektleri göster (Overdrive, Kompresör, 10 Bantlı EQ, AU, Denge)"
-                              : "Aktif efektler: \(active.joined(separator: ", "))"
+        if s.compActive { active.append(L("Kompresör")) }
+        if s.eqActive { active.append("EQ (\(L(mixer.presetName(s))))") }
+        if let au = s.auEffect, s.auActive { active.append(L(au.name)) }
+        if abs(s.balanceValue) >= 0.05 { active.append(L("Denge")) }
+        if expanded { return L("Efektleri gizle") }
+        return active.isEmpty ? L("Efektleri göster (Overdrive, Kompresör, 10 Bantlı EQ, AU, Denge)")
+                              : Lf("Aktif efektler: %@", active.joined(separator: ", "))
     }
 
     @ViewBuilder private func contextMenu(_ s: AppSetting, fav: Bool) -> some View {
-        Button(s.muted ? "Sesi aç" : "Sessize al") { mixer.update(app.id) { $0.muted.toggle() } }
-        Menu("Süreli sessize al") {
-            Button("5 dakika") { mixer.muteFor(app.id, minutes: 5) }
-            Button("15 dakika") { mixer.muteFor(app.id, minutes: 15) }
-            Button("30 dakika") { mixer.muteFor(app.id, minutes: 30) }
-            Button("1 saat") { mixer.muteFor(app.id, minutes: 60) }
+        Button(s.muted ? L("Sesi aç") : L("Sessize al")) { mixer.update(app.id) { $0.muted.toggle() } }
+        Menu(L("Süreli sessize al")) {
+            Button(L("5 dakika")) { mixer.muteFor(app.id, minutes: 5) }
+            Button(L("15 dakika")) { mixer.muteFor(app.id, minutes: 15) }
+            Button(L("30 dakika")) { mixer.muteFor(app.id, minutes: 30) }
+            Button(L("1 saat")) { mixer.muteFor(app.id, minutes: 60) }
             if mixer.timedMutes[app.id] != nil {
                 Divider()
-                Button("İptal et ve sesi aç") { mixer.cancelTimedMute(app.id) }
+                Button(L("İptal et ve sesi aç")) { mixer.cancelTimedMute(app.id) }
             }
         }
-        Button("%100'e döndür") { mixer.update(app.id) { $0.gain = 1 } }.disabled(s.gain == 1)
+        Button(L("%100'e döndür")) { mixer.update(app.id) { $0.gain = 1 } }.disabled(s.gain == 1)
         Divider()
-        Button(expanded ? "Efektleri gizle" : "Efektleri göster") {
+        Button(expanded ? L("Efektleri gizle") : L("Efektleri göster")) {
             mixer.expandedFX = expanded ? nil : app.id
         }
-        Button("10 Bantlı EQ penceresini aç") {
+        Button(L("10 Bantlı EQ penceresini aç")) {
             EQWindowManager.shared.open(appID: app.id, mixer: mixer)
         }
         if s.eqShaped {
-            Button(s.eqOn ? "EQ'yu kapat" : "EQ'yu aç") {
+            Button(s.eqOn ? L("EQ'yu kapat") : L("EQ'yu aç")) {
                 mixer.update(app.id) { $0.eqOff = $0.eqOn ? true : nil }
             }
         }
-        Button(s.driveOn == true ? "Overdrive'ı kapat" : "Overdrive'ı aç") {
+        Button(s.driveOn == true ? L("Overdrive'ı kapat") : L("Overdrive'ı aç")) {
             mixer.update(app.id) {
                 $0.removedFX = $0.removedFX?.filter { $0 != .overdrive }
                 $0.driveOn = $0.driveOn == true ? nil : true
             }
         }
         Divider()
-        Button(fav ? "Sabitlemeyi kaldır" : "Sabitle") { mixer.toggleFavorite(app.id) }
-        Button("\(app.name) ayarlarını sıfırla") { mixer.update(app.id) { $0 = AppSetting() } }
+        Button(fav ? L("Sabitlemeyi kaldır") : L("Sabitle")) { mixer.toggleFavorite(app.id) }
+        Button(Lf("%@ ayarlarını sıfırla", app.name)) { mixer.update(app.id) { $0 = AppSetting() } }
             .disabled(s == AppSetting())
     }
 }
@@ -1158,7 +1165,7 @@ struct EffectsTray: View {
                         HStack(spacing: 4) {
                             Image(systemName: "arrow.counterclockwise")
                                 .font(.system(size: T.micro, weight: .semibold))
-                            Text("Sıfırla")
+                            Text(L("Sıfırla"))
                                 .font(.system(size: T.small))
                         }
                         .foregroundStyle(.secondary)
@@ -1166,7 +1173,7 @@ struct EffectsTray: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help("\(app.name) için tüm ses ve efekt ayarlarını sıfırla")
+                    .help(Lf("%@ için tüm ses ve efekt ayarlarını sıfırla", app.name))
                 }
                 Color.clear.frame(width: Col.fx, height: 1)
             }
@@ -1181,6 +1188,7 @@ struct Segmented: View {
     let selected: Int
     let on: Bool
     var helps: [String] = []
+    var width: CGFloat = Col.device
     let onPick: (Int) -> Void
 
     var body: some View {
@@ -1206,8 +1214,21 @@ struct Segmented: View {
             }
         }
         .padding(2)
-        .frame(width: Col.device, height: Col.ctlH)
+        .frame(width: width, height: Col.ctlH)
         .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Palette.controlFill))
+    }
+}
+
+/// Header "TR | EN" switch: the shared Segmented control, one accent. Takes effect immediately (Panel rebuilds on `Loc.lang`).
+struct LangSwitch: View {
+    @ObservedObject private var loc = Loc.shared
+
+    var body: some View {
+        Segmented(labels: ["TR", "EN"], selected: loc.lang == .tr ? 0 : 1, on: true,
+                  helps: ["Türkçe", "English"], width: 52) { i in
+            loc.lang = i == 0 ? .tr : .en
+        }
+        .padding(.trailing, 4)
     }
 }
 
@@ -1219,21 +1240,21 @@ struct OverdriveRow: View {
     var body: some View {
         let on = setting.driveOn == true
         let mult = setting.driveMultiplier
-        DrawerRow(on: on, switchHelp: on ? "Ses yükseltici açık. Tıkla: kapat" : "Ses yükseltici kapalı. Tıkla: aç",
+        DrawerRow(on: on, switchHelp: on ? L("Ses yükseltici açık. Tıkla: kapat") : L("Ses yükseltici kapalı. Tıkla: aç"),
                   onToggle: { mixer.update(app.id) { $0.driveOn = on ? nil : true } }) {
-            DrawerTitle(text: "Ses Yükseltici", detail: "Overdrive", on: on)
+            DrawerTitle(text: L("Ses Yükseltici"), detail: "Overdrive", on: on)
         } mid: {
             EmptyView()
         } main: {
             Segmented(labels: ["1×", "2×", "3×", "4×"], selected: mult - 1, on: on,
-                      helps: (1...4).map { $0 == 1 ? "1× (yükseltme yok)" : "\($0)× ses yükseltme (yumuşak sınırlayıcı ile)" }) { i in
+                      helps: (1...4).map { $0 == 1 ? L("1× (yükseltme yok)") : Lf("%d× ses yükseltme (yumuşak sınırlayıcı ile)", $0) }) { i in
                 mixer.update(app.id) {
                     $0.drive = i + 1
                     if i > 0 { $0.driveOn = true }
                 }
             }
         } end: {
-            PlainIconButton(symbol: "xmark", size: T.micro, help: "Ses Yükselticiyi kaldır") {
+            PlainIconButton(symbol: "xmark", size: T.micro, help: L("Ses Yükselticiyi kaldır")) {
                 withAnimation(.easeOut(duration: 0.14)) { mixer.removeEffect(.overdrive, from: app.id) }
             }
         }
@@ -1248,18 +1269,18 @@ struct CompressorRow: View {
     var body: some View {
         let on = setting.compOn == true
         let lvl = setting.compStrength
-        DrawerRow(on: on, switchHelp: on ? "Akıllı yükseltme (kompresör) açık" : "Akıllı yükseltme kapalı",
+        DrawerRow(on: on, switchHelp: on ? L("Akıllı yükseltme (kompresör) açık") : L("Akıllı yükseltme kapalı"),
                   onToggle: { mixer.update(app.id) { $0.compOn = on ? nil : true } }) {
-            DrawerTitle(text: "Akıllı Yükseltme", detail: "Kompresör", on: on)
+            DrawerTitle(text: L("Akıllı Yükseltme"), detail: L("Kompresör"), on: on)
         } mid: {
             EmptyView()
         } main: {
-            Segmented(labels: ["Hafif", "Orta", "Güçlü"], selected: lvl - 1, on: on,
-                      helps: ["Hafif", "Orta", "Güçlü"].map { "Kısık sesleri yükseltip ani tepeleri yumuşatır (\($0))" }) { i in
+            Segmented(labels: [L("Hafif"), L("Orta"), L("Güçlü")], selected: lvl - 1, on: on,
+                      helps: [L("Hafif"), L("Orta"), L("Güçlü")].map { Lf("Kısık sesleri yükseltip ani tepeleri yumuşatır (%@)", $0) }) { i in
                 mixer.update(app.id) { $0.compLevel = i + 1; $0.compOn = true }
             }
         } end: {
-            PlainIconButton(symbol: "xmark", size: T.micro, help: "Akıllı Yükseltmeyi kaldır") {
+            PlainIconButton(symbol: "xmark", size: T.micro, help: L("Akıllı Yükseltmeyi kaldır")) {
                 withAnimation(.easeOut(duration: 0.14)) { mixer.removeEffect(.compressor, from: app.id) }
             }
         }
@@ -1274,9 +1295,9 @@ struct AUEffectRow: View {
 
     var body: some View {
         let on = setting.auEnabled != false
-        DrawerRow(on: on, switchHelp: on ? "Audio Unit açık. Tıkla: kapat" : "Audio Unit kapalı. Tıkla: aç",
+        DrawerRow(on: on, switchHelp: on ? L("Audio Unit açık. Tıkla: kapat") : L("Audio Unit kapalı. Tıkla: aç"),
                   onToggle: { mixer.update(app.id) { $0.auEnabled = !on } }) {
-            DrawerTitle(text: descriptor.name, detail: "AU", on: on)
+            DrawerTitle(text: L(descriptor.name), detail: "AU", on: on)
         } mid: {
             EmptyView()
         } main: {
@@ -1287,7 +1308,7 @@ struct AUEffectRow: View {
                     Image(systemName: "slider.horizontal.3")
                         .font(.system(size: T.small, weight: .medium))
                         .foregroundStyle(AUWindowManager.shared.isOpen(app.id) ? Palette.accent : Color.secondary)
-                    Text("Parametreler…")
+                    Text(L("Parametreler…"))
                         .font(.system(size: T.small))
                         .foregroundStyle(.primary)
                     Spacer(minLength: 0)
@@ -1298,9 +1319,9 @@ struct AUEffectRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Audio Unit parametrelerini ayrı pencerede düzenle")
+            .help(L("Audio Unit parametrelerini ayrı pencerede düzenle"))
         } end: {
-            PlainIconButton(symbol: "xmark", size: T.micro, help: "Audio Unit efektini kaldır") {
+            PlainIconButton(symbol: "xmark", size: T.micro, help: L("Audio Unit efektini kaldır")) {
                 AUWindowManager.shared.close(appID: app.id)
                 withAnimation(.easeOut(duration: 0.14)) { mixer.removeAU(from: app.id) }
             }
@@ -1319,8 +1340,8 @@ struct EQEffectRow: View {
         let titleText = setting.eqShaped ? mixer.presetName(setting) : EQ.flatName
 
         DrawerRow(on: on,
-                  switchHelp: !setting.eqShaped ? "Düz (Kapalı): bir hazır ayar seç veya bant ayarla"
-                      : on ? "10 Bantlı EQ açık. Tıkla: kapat (bantlar saklanır)" : "10 Bantlı EQ kapalı. Tıkla: aç",
+                  switchHelp: !setting.eqShaped ? L("Düz (Kapalı): bir hazır ayar seç veya bant ayarla")
+                      : on ? L("10 Bantlı EQ açık. Tıkla: kapat (bantlar saklanır)") : L("10 Bantlı EQ kapalı. Tıkla: aç"),
                   onToggle: {
                       if setting.eqShaped {
                           mixer.update(app.id) { $0.eqOff = $0.eqOn ? true : nil }
@@ -1328,20 +1349,20 @@ struct EQEffectRow: View {
                           withAnimation(.easeOut(duration: 0.14)) { showInline = true }
                       }
                   }) {
-            InlineToggleTitle(text: "10 Bantlı EQ", on: on, open: showInline) {
+            InlineToggleTitle(text: L("10 Bantlı EQ"), on: on, open: showInline) {
                 withAnimation(.easeOut(duration: 0.14)) { showInline.toggle() }
             }
-            .help(showInline ? "Satır içi bantları gizle" : "Bantları burada göster")
+            .help(showInline ? L("Satır içi bantları gizle") : L("Bantları burada göster"))
         } mid: {
             PlainIconButton(symbol: "arrow.up.forward.square",
                             tint: EQWindowManager.shared.isOpen(app.id) ? Palette.accent : nil,
-                            help: "10 Bantlı EQ'yu ayrı yüzen pencerede aç") {
+                            help: L("10 Bantlı EQ'yu ayrı yüzen pencerede aç")) {
                 EQWindowManager.shared.open(appID: app.id, mixer: mixer)
             }
         } main: {
             EQPresetPopup(appID: app.id, current: titleText, width: Col.device)
         } end: {
-            PlainIconButton(symbol: "xmark", size: T.micro, help: "10 Bantlı EQ'yu kaldır") {
+            PlainIconButton(symbol: "xmark", size: T.micro, help: L("10 Bantlı EQ'yu kaldır")) {
                 EQWindowManager.shared.close(appID: app.id)
                 withAnimation(.easeOut(duration: 0.14)) { mixer.removeEffect(.eq, from: app.id) }
             }
@@ -1362,7 +1383,7 @@ struct BalanceControl: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Text("Sol")
+            Text(L("Sol"))
                 .font(.system(size: T.small, weight: value < -0.05 ? .semibold : .regular))
                 .foregroundStyle(value < -0.05 ? Palette.accentText : .secondary)
             GeometryReader { geo in
@@ -1394,12 +1415,12 @@ struct BalanceControl: View {
                 .onTapGesture(count: 2) { onChange(0) }
             }
             .frame(width: 64, height: 18)
-            Text("Sağ")
+            Text(L("Sağ"))
                 .font(.system(size: T.small, weight: value > 0.05 ? .semibold : .regular))
                 .foregroundStyle(value > 0.05 ? Palette.accentText : .secondary)
         }
         .quietChrome()
-        .help("Stereo denge (Sol / Sağ). Ortada yapışır; çift tıkla sıfırla.")
+        .help(L("Stereo denge (Sol / Sağ). Ortada yapışır; çift tıkla sıfırla."))
     }
 }
 
@@ -1412,7 +1433,7 @@ struct TimedMuteMenu: View {
         HStack(spacing: 4) {
             Image(systemName: "clock")
                 .font(.system(size: T.micro, weight: .medium))
-            Text(rem.map { "Sessiz \($0)" } ?? "Süreli sessiz")
+            Text(rem.map { Lf("Sessiz %@", $0) } ?? L("Süreli sessiz"))
                 .font(.system(size: T.small, weight: rem != nil ? .semibold : .regular).monospacedDigit())
             Image(systemName: "chevron.down")
                 .font(.system(size: T.micro, weight: .semibold))
@@ -1421,16 +1442,16 @@ struct TimedMuteMenu: View {
         .foregroundStyle(rem != nil ? Palette.accentText : Color.secondary)
         .quietChrome()
         .overlay {
-            NativeMenuTrigger(help: "Belirli bir süre sessize al, süre bitince otomatik açılır") {
+            NativeMenuTrigger(help: L("Belirli bir süre sessize al, süre bitince otomatik açılır")) {
                 var list: [PopupItem] = [
-                    .item(title: "5 dakika sustur", symbol: "clock") { mixer.muteFor(appID, minutes: 5) },
-                    .item(title: "15 dakika sustur", symbol: "clock") { mixer.muteFor(appID, minutes: 15) },
-                    .item(title: "30 dakika sustur", symbol: "clock") { mixer.muteFor(appID, minutes: 30) },
-                    .item(title: "1 saat sustur", symbol: "clock") { mixer.muteFor(appID, minutes: 60) },
+                    .item(title: L("5 dakika sustur"), symbol: "clock") { mixer.muteFor(appID, minutes: 5) },
+                    .item(title: L("15 dakika sustur"), symbol: "clock") { mixer.muteFor(appID, minutes: 15) },
+                    .item(title: L("30 dakika sustur"), symbol: "clock") { mixer.muteFor(appID, minutes: 30) },
+                    .item(title: L("1 saat sustur"), symbol: "clock") { mixer.muteFor(appID, minutes: 60) },
                 ]
                 if mixer.timedMutes[appID] != nil {
                     list.append(.divider)
-                    list.append(.item(title: "Süreli sessizi iptal et", symbol: "speaker.wave.2") {
+                    list.append(.item(title: L("Süreli sessizi iptal et"), symbol: "speaker.wave.2") {
                         mixer.cancelTimedMute(appID)
                     })
                 }
@@ -1451,7 +1472,7 @@ struct AddEffectMenu: View {
         HStack(spacing: 4) {
             Image(systemName: "plus")
                 .font(.system(size: T.micro, weight: .semibold))
-            Text("Efekt ekle")
+            Text(L("Efekt ekle"))
                 .font(.system(size: T.small))
             Image(systemName: "chevron.down")
                 .font(.system(size: T.micro, weight: .semibold))
@@ -1460,21 +1481,21 @@ struct AddEffectMenu: View {
         .foregroundStyle(.secondary)
         .quietChrome()
         .overlay {
-            NativeMenuTrigger(help: "Efekt ekle: Kompresör, Overdrive, EQ veya macOS Audio Unit (AU)") {
+            NativeMenuTrigger(help: L("Efekt ekle: Kompresör, Overdrive, EQ veya macOS Audio Unit (AU)")) {
                 var list: [PopupItem] = missing.map { fx in
-                    .item(title: fx.title, symbol: fx == .compressor ? "waveform.badge.plus" : "plus.circle") {
+                    .item(title: L(fx.title), symbol: fx == .compressor ? "waveform.badge.plus" : "plus.circle") {
                         onAdd(fx)
                     }
                 }
                 if !AUCatalog.available.isEmpty {
                     if !list.isEmpty { list.append(.divider) }
                     let auItems: [PopupItem] = AUCatalog.available.map { desc in
-                        .item(title: desc.name, symbol: "fx") { onAddAU(desc) }
+                        .item(title: L(desc.name), symbol: "fx") { onAddAU(desc) }
                     }
-                    list.append(.submenu(title: hasAU ? "Audio Unit (AU) değiştir" : "Audio Unit (AU) Eklentisi", items: auItems))
+                    list.append(.submenu(title: hasAU ? L("Audio Unit (AU) değiştir") : L("Audio Unit (AU) Eklentisi"), items: auItems))
                 }
                 if list.isEmpty {
-                    list.append(.item(title: "Tüm efektler zaten eklendi", disabled: true) {})
+                    list.append(.item(title: L("Tüm efektler zaten eklendi"), disabled: true) {})
                 }
                 return list
             }
@@ -1541,6 +1562,7 @@ final class FloatingAUPanel: NSPanel {
 
 struct AUParamWindowView: View {
     @EnvironmentObject var mixer: Mixer
+    @ObservedObject private var loc = Loc.shared
     let appID: String
     let descriptor: AUDescriptor
     let onClose: () -> Void
@@ -1553,11 +1575,11 @@ struct AUParamWindowView: View {
                 Image(systemName: "slider.horizontal.3")
                     .font(.system(size: T.body, weight: .semibold))
                     .foregroundStyle(Palette.accent)
-                Text(descriptor.name)
+                Text(L(descriptor.name))
                     .font(.system(size: T.body, weight: .semibold))
                     .lineLimit(1)
                 Spacer()
-                PlainIconButton(symbol: "xmark", size: T.small, help: "Kapat", action: onClose)
+                PlainIconButton(symbol: "xmark", size: T.small, help: L("Kapat"), action: onClose)
             }
             .padding(.horizontal, 12)
             .frame(height: 36)
@@ -1565,7 +1587,7 @@ struct AUParamWindowView: View {
             Divider().overlay(Palette.separator)
 
             if params.isEmpty {
-                Text("Bu Audio Unit'in ayarlanabilir parametresi yok veya uygulama henüz ses çalmıyor.")
+                Text(L("Bu Audio Unit'in ayarlanabilir parametresi yok veya uygulama henüz ses çalmıyor."))
                     .font(.system(size: T.small))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -1600,6 +1622,7 @@ struct AUParamWindowView: View {
                 .frame(maxHeight: 280)
             }
         }
+        .id(loc.lang)
         .frame(width: 340)
         .background {
             ZStack {
@@ -1688,6 +1711,7 @@ final class FloatingEQPanel: NSPanel {
 
 struct EQWindowView: View {
     @EnvironmentObject var mixer: Mixer
+    @ObservedObject private var loc = Loc.shared
     let appID: String
     var initialPinned: Bool = true
     var onTogglePin: ((Bool) -> Void)? = nil
@@ -1726,13 +1750,13 @@ struct EQWindowView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(pinned ? "Her zaman üstte (sabitlemeyi kaldırmak için tıkla)" : "Pencereyi her zaman üstte tut")
+                .help(pinned ? L("Her zaman üstte (sabitlemeyi kaldırmak için tıkla)") : L("Pencereyi her zaman üstte tut"))
 
                 if isSystem {
                     Image(systemName: outDev?.symbol() ?? "hifispeaker.fill")
                         .font(.system(size: T.body, weight: .medium))
                         .foregroundStyle(Palette.accent)
-                    Text("\(outDev?.name ?? "Sistem Çıkışı") · 10 Bantlı EQ")
+                    Text("\(outDev?.name ?? L("Sistem Çıkışı")) · \(L("10 Bantlı EQ"))")
                         .font(.system(size: T.body, weight: .semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
@@ -1741,7 +1765,7 @@ struct EQWindowView: View {
                     if let icon = app?.icon {
                         Image(nsImage: icon).resizable().interpolation(.high).frame(width: 16, height: 16)
                     }
-                    Text(app.map { "\($0.name) · 10 Bantlı EQ" } ?? "10 Bantlı EQ")
+                    Text(app.map { "\($0.name) · \(L("10 Bantlı EQ"))" } ?? L("10 Bantlı EQ"))
                         .font(.system(size: T.body, weight: .semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
@@ -1751,15 +1775,15 @@ struct EQWindowView: View {
                 Spacer(minLength: 8)
 
                 CompactSwitch(on: eqActive,
-                              help: !eqShaped ? "Düz (Kapalı): bir bant kaydır veya hazır ayar seç"
-                                  : eqActive ? "EQ açık. Tıkla: kapat" : "EQ kapalı. Tıkla: aç") {
+                              help: !eqShaped ? L("Düz (Kapalı): bir bant kaydır veya hazır ayar seç")
+                                  : eqActive ? L("EQ açık. Tıkla: kapat") : L("EQ kapalı. Tıkla: aç")) {
                     guard eqShaped else { return }
                     if isSystem { mixer.updateSystemEQ { $0.eqOff = $0.eqOn ? true : nil } }
                     else { mixer.update(appID) { $0.eqOff = $0.eqOn ? true : nil } }
                 }
 
                 if let onClose {
-                    PlainIconButton(symbol: "xmark", size: T.small, help: "EQ penceresini kapat") { onClose() }
+                    PlainIconButton(symbol: "xmark", size: T.small, help: L("EQ penceresini kapat")) { onClose() }
                 }
             }
             .padding(.horizontal, 12)
@@ -1779,7 +1803,7 @@ struct EQWindowView: View {
                     if isSystem { mixer.updateSystemEQ { $0 = SystemEQSetting() } }
                     else { mixer.update(appID) { $0.eq = nil; $0.q = nil; $0.preamp = nil; $0.eqOff = nil } }
                 } label: {
-                    Text("Düzleştir")
+                    Text(L("Düzleştir"))
                         .font(.system(size: T.small, weight: .medium))
                         .foregroundStyle(eqShaped ? Color.primary.opacity(0.85) : Color.secondary.opacity(0.5))
                         .padding(.horizontal, 8)
@@ -1789,7 +1813,7 @@ struct EQWindowView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(!eqShaped)
-                .help("Tüm bantları ve preamp'ı 0 dB'ye döndür")
+                .help(L("Tüm bantları ve preamp'ı 0 dB'ye döndür"))
 
                 if eqShaped && current == "Özel" {
                     PresetSaver(suggested: nextPresetName) { name in
@@ -1799,7 +1823,7 @@ struct EQWindowView: View {
 
                 Spacer(minLength: 8)
 
-                Text("Ayar:")
+                Text(L("Ayar:"))
                     .font(.system(size: T.small))
                     .foregroundStyle(.secondary)
 
@@ -1808,6 +1832,7 @@ struct EQWindowView: View {
             .padding(.horizontal, 12)
             .frame(height: 36)
         }
+        .id(loc.lang)
         .frame(width: 452)
         .background {
             ZStack {
@@ -1821,8 +1846,8 @@ struct EQWindowView: View {
 
     private var nextPresetName: String {
         var n = mixer.userPresets.count + 1
-        while mixer.userPresets.contains(where: { $0.name == "Ayarım \(n)" }) { n += 1 }
-        return "Ayarım \(n)"
+        while mixer.userPresets.contains(where: { $0.name == Lf("Ayarım %d", n) }) { n += 1 }
+        return Lf("Ayarım %d", n)
     }
 }
 
@@ -1862,7 +1887,7 @@ struct EQBankView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("Ön yükseltme (±12 dB). Tıkla: 0 dB'ye sıfırla")
+                .help(L("Ön yükseltme (±12 dB). Tıkla: 0 dB'ye sıfırla"))
 
                 Color.clear.frame(width: preampGap, height: 16)
 
@@ -1880,7 +1905,7 @@ struct EQBankView: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .help(gains[b] == 0 ? "\(EQ.labels[b]) Hz bandı" : "Tıkla: \(EQ.labels[b]) Hz bandını 0 dB'ye sıfırla")
+                        .help(gains[b] == 0 ? Lf("%@ Hz bandı", EQ.labels[b]) : Lf("Tıkla: %@ Hz bandını 0 dB'ye sıfırla", EQ.labels[b]))
                     }
                 }
             }
@@ -1929,14 +1954,14 @@ struct EQBankView: View {
                             }
                             .frame(maxWidth: .infinity)
                             .contextMenu {
-                                Button("0 dB'ye sıfırla") { var g = gains; g[b] = 0; setBands(g, qs) }
+                                Button(L("0 dB'ye sıfırla")) { var g = gains; g[b] = 0; setBands(g, qs) }
                                 if !EQ.isShelf(b) {
                                     Divider()
                                     ForEach(EQ.qChoices, id: \.q) { c in
                                         Button {
                                             var q = qs; q[b] = c.q; setBands(gains, q)
                                         } label: {
-                                            Label(String(format: "Bant genişliği: %@ (Q %.1f)", c.name, c.q),
+                                            Label(Lf("Bant genişliği: %@ (Q %.1f)", L(c.name), c.q),
                                                   systemImage: abs(c.q - qs[b]) < 0.01 ? "checkmark" : "circle")
                                         }
                                     }
@@ -2024,7 +2049,7 @@ struct VerticalFader: View {
                 onChange(v)
             })
         }
-        .help("Sürükle: −12…+12 dB (0 dB'de yapışır)")
+        .help(L("Sürükle: −12…+12 dB (0 dB'de yapışır)"))
     }
 }
 
@@ -2064,7 +2089,7 @@ struct DBValueField: View {
             }
         }
         .font(.system(size: T.micro, weight: abs(value) >= 0.05 ? .semibold : .regular).monospacedDigit())
-        .help("Tıkla ve dB yaz (−12…+12)")
+        .help(L("Tıkla ve dB yaz (−12…+12)"))
     }
 
     private func format(_ v: Float) -> String {
@@ -2101,7 +2126,7 @@ struct EQPresetPopup: View {
                 .font(.system(size: T.small, weight: .medium))
                 .foregroundStyle(.secondary)
                 .frame(width: 16)
-            Text(current)
+            Text(L(current))
                 .font(.system(size: T.small))
                 .foregroundStyle(.primary.opacity(0.88))
                 .lineLimit(1)
@@ -2115,15 +2140,15 @@ struct EQPresetPopup: View {
         .frame(width: width, height: Col.ctlH)
         .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Palette.controlFill))
         .overlay {
-            NativeMenuTrigger(help: "Hazır EQ ayarı: \(current)") {
+            NativeMenuTrigger(help: Lf("Hazır EQ ayarı: %@", L(current))) {
                 var list: [PopupItem] = EQ.presets.map { p in
-                    .item(title: p.name, symbol: "slider.vertical.3", checked: p.name == current) {
+                    .item(title: L(p.name), symbol: "slider.vertical.3", checked: p.name == current) {
                         mixer.applyPreset(p, to: appID)
                     }
                 }
                 list.append(.divider)
-                list.append(.submenu(title: "Kulaklık Profilleri (AutoEQ)", items: EQ.headphonePresets.map { p in
-                    .item(title: p.name, symbol: "headphones", checked: p.name == current) {
+                list.append(.submenu(title: L("Kulaklık Profilleri (AutoEQ)"), items: EQ.headphonePresets.map { p in
+                    .item(title: L(p.name), symbol: "headphones", checked: p.name == current) {
                         mixer.applyPreset(p, to: appID)
                     }
                 }))
@@ -2138,7 +2163,7 @@ struct EQPresetPopup: View {
                             }
                         }
                     }
-                    list.append(.submenu(title: "Kayıtlı ayarı sil", items: mixer.userPresets.map { p in
+                    list.append(.submenu(title: L("Kayıtlı ayarı sil"), items: mixer.userPresets.map { p in
                         .item(title: p.name) { mixer.deletePreset(p.name) }
                     }))
                 }
@@ -2157,7 +2182,7 @@ struct PresetSaver: View {
 
     var body: some View {
         if editing {
-            TextField("Ayar adı", text: $text)
+            TextField(L("Ayar adı"), text: $text)
                 .textFieldStyle(.plain)
                 .font(.system(size: T.small, weight: .medium))
                 .focused($focused)
@@ -2172,7 +2197,7 @@ struct PresetSaver: View {
             Button { editing = true } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "plus").font(.system(size: T.micro, weight: .semibold))
-                    Text("Kaydet").font(.system(size: T.small, weight: .medium))
+                    Text(L("Kaydet")).font(.system(size: T.small, weight: .medium))
                 }
                 .foregroundStyle(Palette.accentText)
                 .padding(.horizontal, 8)
@@ -2181,7 +2206,7 @@ struct PresetSaver: View {
             }
             .buttonStyle(.plain)
             .fixedSize()
-            .help("Özel eğriyi yeni hazır ayar olarak kaydet")
+            .help(L("Özel eğriyi yeni hazır ayar olarak kaydet"))
         }
     }
 }
@@ -2313,7 +2338,7 @@ struct PercentText: View {
 
     var body: some View {
         let p = Int((value * 100).rounded())
-        Text("%\(p)")
+        Text(Lpct(p))
             .font(.system(size: T.small, weight: value > 1 && !muted ? .semibold : .regular).monospacedDigit())
             .foregroundStyle(muted ? Color.secondary.opacity(0.45) : value > 1 ? Palette.amberText : .secondary)
             .frame(width: Col.pct, alignment: .trailing)
@@ -2391,7 +2416,7 @@ struct MeterBar: View {
     let level: Float
     var hold: Float = 0
     var placeholder = false
-    var help = "Anlık ses seviyesi"
+    var help = L("Anlık ses seviyesi")
 
     static let height: CGFloat = 16
 

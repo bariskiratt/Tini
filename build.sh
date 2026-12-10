@@ -12,6 +12,7 @@ pkill -x Tini 2>/dev/null || true
 mkdir -p "$APP/Contents/MacOS"
 cp "$SRC/Info.plist" "$APP/Contents/Info.plist"
 mkdir -p "$APP/Contents/Resources" && cp "$SRC/icon/Tini.icns" "$APP/Contents/Resources/Tini.icns"
+for d in "$SRC"/*.lproj; do [[ -d "$d" ]] && cp -R "$d" "$APP/Contents/Resources/"; done
 xcrun swiftc -O -swift-version 5 -target arm64-apple-macos14.2 \
   "$SRC"/Sources/*.swift -o "$APP/Contents/MacOS/Tini"
 codesign --force --sign "$IDENTITY" --timestamp=none "$APP"

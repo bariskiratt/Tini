@@ -161,15 +161,19 @@ enum BuiltInProfile: String, CaseIterable, Identifiable {
     }
 }
 
-/// A tap/device failure shown in Turkish; the raw step and OSStatus stay in the tooltip.
+/// A tap/device failure shown in the UI language; the raw step and OSStatus stay in the tooltip.
+/// `text` is computed from the stored cause, so a banner that is already open follows a language switch.
 struct Problem: Equatable {
-    var text: String
+    let app: String
+    let failure: AppTap.Failure?
     var code: String
     var permission = false
+    var text: String { "\(app): \(failure?.message ?? L("ses ayarı uygulanamadı."))" }
 
     init(app: String, _ error: Error) {
-        if let f = error as? AppTap.Failure { text = "\(app): \(f.turkish)"; code = f.code; permission = f.isPermission }
-        else { text = "\(app): ses ayarı uygulanamadı."; code = "\(error)" }
+        self.app = app
+        if let f = error as? AppTap.Failure { failure = f; code = f.code; permission = f.isPermission }
+        else { failure = nil; code = "\(error)" }
     }
 
     static let privacyURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture")!
@@ -255,7 +259,7 @@ final class Mixer: ObservableObject {
         m.favorites = ["com.spotify.client", "com.apple.Music"]
         m.micAuthorized = mic
         m.duckingEnabled = true
-        m.profiles = [QuickProfile(name: "Gece Çalışma", settings: [:], systemEQ: nil, ducking: true)]
+        m.profiles = [QuickProfile(name: Loc.shared.lang == .en ? "Night Work" : "Gece Çalışma", settings: [:], systemEQ: nil, ducking: true)]
         if sysEQ {
             m.systemEQByDevice["spk"] = SystemEQSetting(eq: EQ.headphonePresets.last?.gains, preamp: 0)
         }
@@ -271,7 +275,7 @@ final class Mixer: ObservableObject {
             AudioApp(id: "com.apple.Safari", name: "Safari", icon: icon("/Applications/Safari.app"), objects: [2], isPlaying: true),
             AudioApp(id: "com.apple.podcasts", name: "Podcasts", icon: icon("/System/Applications/Podcasts.app"), objects: [6], isPlaying: false),
         ]
-        m.userPresets = [SavedPreset(name: "Gece", gains: [-3, -2, 0, 1, 2, 2, 1, 0, -2, -4], q: EQ.flatQ)]
+        m.userPresets = [SavedPreset(name: Loc.shared.lang == .en ? "Night" : "Gece", gains: [-3, -2, 0, 1, 2, 2, 1, 0, -2, -4], q: EQ.flatQ)]
         m.settings = [
             "com.spotify.client": AppSetting(gain: 1.5, muted: false, deviceUID: "airpods", eq: [6, 6, 5, 3, 1, 0, 0, 0, 0, 0],
                                              eqOff: bypass ? true : nil, preamp: -2, driveOn: true, drive: 2,
@@ -485,9 +489,9 @@ final class Mixer: ObservableObject {
         let playing = apps.filter(\.isPlaying).count
         let routed = apps.filter { setting($0.id).deviceUID != nil }.count
         let muted = apps.filter { setting($0.id).muted }.count
-        var parts = [playing == 0 ? "Sessiz" : "\(playing) uygulama çalıyor"]
-        if routed > 0 { parts.append("\(routed) yönlendirildi") }
-        if muted > 0 { parts.append("\(muted) sessizde") }
+        var parts = [playing == 0 ? L("Sessiz") : playing == 1 ? L("1 uygulama çalıyor") : Lf("%d uygulama çalıyor", playing)]
+        if routed > 0 { parts.append(Lf("%d yönlendirildi", routed)) }
+        if muted > 0 { parts.append(Lf("%d sessizde", muted)) }
         return parts.joined(separator: " · ")
     }
 
@@ -601,7 +605,7 @@ final class Mixer: ObservableObject {
         case .reset:
             resetAll()
             activeProfileName = nil
-            showToast("Tüm ayarlar sıfırlandı")
+            showToast(L("Tüm ayarlar sıfırlandı"))
         case .focus:
             let muteSet: Set<String> = ["com.google.Chrome", "com.apple.Safari", "com.tinyspeck.slackmacgap", "com.hnc.Discord"]
             let musicSet: Set<String> = ["com.spotify.client", "com.apple.Music"]
@@ -610,7 +614,7 @@ final class Mixer: ObservableObject {
                 else if musicSet.contains(app.id) { update(app.id) { $0.muted = false; $0.gain = 0.4 } }
             }
             activeProfileName = kind.rawValue
-            showToast("Odak profili uygulandı")
+            showToast(L("Odak profili uygulandı"))
         case .meeting:
             for app in apps {
                 if Mixer.commBundleIDs.contains(app.id) {
@@ -621,7 +625,7 @@ final class Mixer: ObservableObject {
             }
             setDucking(true)
             activeProfileName = kind.rawValue
-            showToast("Toplantı profili uygulandı")
+            showToast(L("Toplantı profili uygulandı"))
         case .media:
             let lively = EQ.presets.first { $0.name == "Canlı" }
             for app in apps {
@@ -633,7 +637,7 @@ final class Mixer: ObservableObject {
                 }
             }
             activeProfileName = kind.rawValue
-            showToast("Film / Müzik profili uygulandı")
+            showToast(L("Film / Müzik profili uygulandı"))
         }
     }
 
@@ -644,7 +648,7 @@ final class Mixer: ObservableObject {
         profiles.append(QuickProfile(name: n, settings: settings, systemEQ: systemEQByDevice, ducking: duckingEnabled))
         activeProfileName = n
         storeProfiles()
-        showToast("\"\(n)\" profili kaydedildi")
+        showToast(Lf("\"%@\" profili kaydedildi", n))
     }
 
     func applyProfile(_ p: QuickProfile) {
@@ -663,7 +667,7 @@ final class Mixer: ObservableObject {
         }
         if let d = p.ducking { setDucking(d) }
         activeProfileName = p.name
-        showToast("\"\(p.name)\" uygulandı")
+        showToast(Lf("\"%@\" uygulandı", p.name))
     }
 
     func deleteProfile(_ name: String) {
@@ -718,21 +722,21 @@ final class Mixer: ObservableObject {
                 if let bid = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
                    let app = self.apps.first(where: { $0.id == bid }) {
                     self.update(app.id) { $0.muted.toggle() }
-                    self.showToast("\(app.name): \(self.setting(app.id).muted ? "sessizde" : "ses açık")")
+                    self.showToast("\(app.name): \(self.setting(app.id).muted ? L("sessizde") : L("ses açık"))")
                 }
             case .volumeUp:
                 if let bid = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
                    let app = self.apps.first(where: { $0.id == bid }) {
                     let g = min(2.0, ((self.setting(app.id).gain + 0.1) * 10).rounded() / 10)
                     self.update(app.id) { $0.gain = g; $0.muted = false }
-                    self.showToast("\(app.name): %\(Int((g * 100).rounded()))")
+                    self.showToast("\(app.name): \(Lpct(Int((g * 100).rounded())))")
                 }
             case .volumeDown:
                 if let bid = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
                    let app = self.apps.first(where: { $0.id == bid }) {
                     let g = max(0.0, ((self.setting(app.id).gain - 0.1) * 10).rounded() / 10)
                     self.update(app.id) { $0.gain = g }
-                    self.showToast("\(app.name): %\(Int((g * 100).rounded()))")
+                    self.showToast("\(app.name): \(Lpct(Int((g * 100).rounded())))")
                 }
             }
         }

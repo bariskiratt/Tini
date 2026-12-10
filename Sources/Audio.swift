@@ -332,23 +332,23 @@ final class AppTap {
     private var aggID = AudioObjectID(0)
     private var procID: AudioDeviceIOProcID?
 
-    struct Failure: Error, CustomStringConvertible {
+    struct Failure: Error, Equatable, CustomStringConvertible {
         let step: String; let status: OSStatus
         var description: String { "\(step) failed (\(status))" }
 
-        /// User-facing Turkish text; the raw step/code only goes in the tooltip.
-        var turkish: String {
+        /// User-facing text in the UI language; the raw step/code only goes in the tooltip.
+        var message: String {
             switch status {
             case OSStatus(kAudioHardwareBadObjectError), OSStatus(kAudioHardwareBadDeviceError):
-                return "Uygulama ya da cihaz bu sırada kapandı. Ses yeniden başlayınca Tını tekrar dener."
+                return L("Uygulama ya da cihaz bu sırada kapandı. Ses yeniden başlayınca Tını tekrar dener.")
             case OSStatus(kAudioDevicePermissionsError), OSStatus(kAudioHardwareIllegalOperationError):
-                return "Ses yakalama izni yok. Gizlilik ve Güvenlik › Ses Kaydı bölümünde Tını'yı aç."
+                return L("Ses yakalama izni yok. Gizlilik ve Güvenlik › Ses Kaydı bölümünde Tını'yı aç.")
             default:
                 switch step {
                 case "aggregate", "ioproc", "start":
-                    return "Seçilen çıkış cihazı açılamadı. Başka bir cihaz seç ya da cihazı yeniden bağla."
+                    return L("Seçilen çıkış cihazı açılamadı. Başka bir cihaz seç ya da cihazı yeniden bağla.")
                 default:
-                    return "Ses yakalanamadı. Tını'nın ses kaydı izni kapalı olabilir: Sistem Ayarları › Gizlilik ve Güvenlik."
+                    return L("Ses yakalanamadı. Tını'nın ses kaydı izni kapalı olabilir: Sistem Ayarları › Gizlilik ve Güvenlik.")
                 }
             }
         }

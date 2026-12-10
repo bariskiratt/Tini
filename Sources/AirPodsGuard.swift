@@ -41,7 +41,7 @@ final class AirPodsGuard: NSObject {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
                 guard let self, self.mode == .phone, device.isConnected() else { return }
                 device.closeConnection()
-                self.onEvent?("\(device.name ?? "AirPods") Mac'e bağlanmadı, telefonda kaldı")
+                self.onEvent?(Lf("%@ Mac'e bağlanmadı, telefonda kaldı", device.name ?? "AirPods"))
             }
         }
     }
@@ -79,7 +79,7 @@ final class AirPodsGuard: NSObject {
         if status == kIOReturnSuccess {
             attempts[addr] = nil
             watchDisconnect(device)
-            onEvent?("\(device.name ?? "AirPods") Mac'e geri alındı")
+            onEvent?(Lf("%@ Mac'e geri alındı", device.name ?? "AirPods"))
         } else {
             reconnect(device, attempt: attempt + 1)
         }

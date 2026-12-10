@@ -18,6 +18,7 @@ Set each app's volume (0–200%), send it to a different output, add EQ and effe
 - **Profiles** (Focus, Meeting, Movie/Music) and your own saved layouts.
 - **Auto-ducking**: other apps drop to 25% while FaceTime, Zoom, Teams, Discord or Slack is playing.
 - **Global shortcuts**: `⌃⌥T` open the panel, `⌃⌥M` mute the front app, `⌃⌥↑ / ⌃⌥↓` change its volume.
+- **English and Turkish**: switch with the `TR | EN` toggle in the header.
 - Native AppKit look, light and dark mode, launch at login.
 
 <p align="center">
@@ -27,7 +28,7 @@ Set each app's volume (0–200%), send it to a different output, add EQ and effe
 
 ## Install
 
-1. Download `Tini-0.7.0.zip` from [Releases](https://github.com/bariskiratt/Tini/releases/latest) and move `Tini.app` to Applications.
+1. Download `Tini-0.8.0.zip` from [Releases](https://github.com/bariskiratt/Tini/releases/latest) and move `Tini.app` to Applications.
 2. The app is not notarized by Apple, so macOS blocks the first launch. Either run
    ```bash
    xattr -dr com.apple.quarantine /Applications/Tini.app
@@ -58,15 +59,15 @@ Tını processes audio live and never records it. It makes no network requests. 
 
 ## License
 
-[MIT](LICENSE). The interface is currently in Turkish; English localization is welcome as a pull request.
+[MIT](LICENSE).
 
 ---
 
 ## Türkçe
 
-Ücretsiz ve açık kaynak macOS menü çubuğu ses mikseri: her uygulamanın sesini ayrı ayarla (%0–%200), farklı bir çıkışa yönlendir, EQ ve efekt ekle. Ses kaydedilmez, hiçbir şey Mac'inden çıkmaz.
+Ücretsiz ve açık kaynak macOS menü çubuğu ses mikseri (Türkçe ve İngilizce, başlıktaki `TR | EN` anahtarıyla): her uygulamanın sesini ayrı ayarla (%0–%200), farklı bir çıkışa yönlendir, EQ ve efekt ekle. Ses kaydedilmez, hiçbir şey Mac'inden çıkmaz.
 
-**Kurulum:** [Releases](https://github.com/bariskiratt/Tini/releases/latest) sayfasından `Tini-0.7.0.zip` dosyasını indir, `Tini.app`'i Uygulamalar klasörüne taşı. Apple onaylı (notarize) olmadığı için ilk açılışta macOS engeller: yukarıdaki `xattr` komutunu çalıştır ya da **Sistem Ayarları → Gizlilik ve Güvenlik → Yine de Aç**'a bas. Ses yakalama iznini ver.
+**Kurulum:** [Releases](https://github.com/bariskiratt/Tini/releases/latest) sayfasından `Tini-0.8.0.zip` dosyasını indir, `Tini.app`'i Uygulamalar klasörüne taşı. Apple onaylı (notarize) olmadığı için ilk açılışta macOS engeller: yukarıdaki `xattr` komutunu çalıştır ya da **Sistem Ayarları → Gizlilik ve Güvenlik → Yine de Aç**'a bas. Ses yakalama iznini ver.
 
 <p align="center"><img src="docs/system-eq-light.png" width="420" alt="Sistem EQ"></p>
 
@@ -104,8 +105,8 @@ TINI_SIGN_IDENTITY="Apple Development: Adın (TAKIM)" ./build.sh
 
 ### Test & Ekran Görüntüleri
 ```bash
-# Self-test (20/20 PASS); sarki.mp3 yerine 5 sn+ süren herhangi bir ses dosyası
-afplay -v 0.15 sarki.mp3 & P=$!; sleep 1.5; rm -f /tmp/tini-st.txt; open -n -W ~/Applications/Tini.app --args --selftest $P /tmp/tini-st.txt; kill $P; cat /tmp/tini-st.txt
+# Self-test (20/20 PASS); ton.wav = 30 sn+ süren saf 440 Hz sinüs (beklenen EQ değerleri buna göre)
+afplay -v 0.15 ton.wav & P=$!; sleep 1.5; rm -f /tmp/tini-st.txt; open -n -W ~/Applications/Tini.app --args --selftest $P /tmp/tini-st.txt; kill $P; cat /tmp/tini-st.txt
 
 # Ekran görüntüleri (12 PNG: panel, expanded, syseq, eq, empty, nomic — light & dark)
 rm -rf shots && ~/Applications/Tini.app/Contents/MacOS/Tini --snapshot "$PWD/shots"
