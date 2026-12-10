@@ -1,3 +1,5 @@
+<p align="center"><img src="icon/tini-logo.png" width="160" alt="Tını logosu"></p>
+
 # Tını
 
 Uygulama başına ses ayarı, EQ ve yönlendirme yapan, ücretsiz ve açık kaynak macOS menü çubuğu ses mikseri (macOS 14.2+, Apple Silicon, Swift + SwiftUI + Core Audio process tap).
@@ -45,4 +47,4 @@ afplay -v 0.15 sarki.mp3 & P=$!; sleep 1.5; rm -f /tmp/tini-st.txt; open -n -W ~
 rm -rf shots && ~/Applications/Tini.app/Contents/MacOS/Tini --snapshot "$PWD/shots"
 ```
 
-İkon: `icon/icon-1.png` (Higgsfield, GPT Image 2.6).
+İkon: `icon/tini-logo.png`.
