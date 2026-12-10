@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key><string>com.baris.tini</string>
+	<key>CFBundleName</key><string>Tını</string>
+	<key>CFBundleDisplayName</key><string>Tını</string>
+	<key>CFBundleExecutable</key><string>Tini</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleShortVersionString</key><string>0.1</string>
+	<key>CFBundleVersion</key><string>1</string>
+	<key>LSMinimumSystemVersion</key><string>14.2</string>
+	<key>CFBundleIconFile</key><string>Tini</string>
+	<key>LSUIElement</key><true/>
+	<key>NSAudioCaptureUsageDescription</key><string>Tını, her uygulamanın sesini ayrı ayarlamak ve istediğin cihaza yönlendirmek için uygulama seslerini yakalar. Ses kaydedilmez.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key><string>Tını, "AirPods telefonda kalsın" açıkken AirPods'un Mac'e kendiliğinden bağlanmasını engellemek için Bluetooth bağlantılarını izler.</string>
+	<key>NSMicrophoneUsageDescription</key><string>Tını, Sistem kartındaki giriş seviye göstergesi için mikrofon seviyesini okur. Ses kaydedilmez.</string>
+</dict>
+</plist>
