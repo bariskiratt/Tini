@@ -11,6 +11,7 @@ struct TiniApp: App {
         let m = Mixer()
         _mixer = StateObject(wrappedValue: m)
         _meters = StateObject(wrappedValue: Meters(mixer: m))
+        DispatchQueue.main.async { MainActor.assumeIsolated { NotchPlayer.shared.startIfEnabled() } }
     }
 
     var body: some Scene {
@@ -280,7 +281,7 @@ struct SettingsMenuButton: View {
             .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(hover ? Palette.controlHover : .clear))
             .frame(width: Col.hit, height: Col.hit)
             .overlay {
-                NativeMenuTrigger(help: L("Ayarlar (Açılışta başlat, Otomatik kısma, AirPods kilidi, Global kısayollar, Favori ekle)")) {
+                NativeMenuTrigger(help: L("Ayarlar (Açılışta başlat, Otomatik kısma, AirPods kilidi, Global kısayollar, Çentik oynatıcı, Favori ekle)")) {
                     [
                         .item(title: L("Açılışta başlat"), symbol: "power.circle", checked: mixer.launchAtLogin) {
                             mixer.setLaunchAtLogin(!mixer.launchAtLogin)
@@ -300,6 +301,10 @@ struct SettingsMenuButton: View {
                         .item(title: L("Global kısayollar (⌃⌥T, ⌃⌥M, ⌃⌥↑↓)"), symbol: "keyboard",
                               checked: mixer.hotkeysEnabled) {
                             mixer.setHotkeysEnabled(!mixer.hotkeysEnabled)
+                        },
+                        .item(title: L("Çentikte Spotify şarkısını göster"), symbol: "music.note",
+                              checked: NotchPlayer.shared.enabled) {
+                            NotchPlayer.shared.enabled.toggle()
                         },
                         .divider,
                         .submenu(title: L("Favori ekle"), items: favoriteItems),

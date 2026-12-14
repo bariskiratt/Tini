@@ -15,6 +15,7 @@
 	<key>CFBundleIconFile</key><string>Tini</string>
 	<key>LSUIElement</key><true/>
 	<key>NSAudioCaptureUsageDescription</key><string>Tını captures app audio so you can set each app's volume separately and route it to the device you choose. Audio is not recorded.</string>
+	<key>NSAppleEventsUsageDescription</key><string>Tını reads the track playing in Spotify and sends play, pause, next and previous, to show it in the notch.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key><string>Tını watches Bluetooth connections to stop AirPods from connecting to this Mac on their own when "Keep AirPods on iPhone" is on.</string>
 	<key>NSMicrophoneUsageDescription</key><string>Tını reads the microphone level for the input meter on the System card. Audio is not recorded.</string>
 </dict>

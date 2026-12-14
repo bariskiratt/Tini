@@ -317,6 +317,35 @@ if let i = args.firstIndex(of: "--snapshot"), args.count > i + 1 {
             let mNoMic = Mixer.preview(mic: false)
             snap(Panel().environmentObject(mNoMic).environmentObject(meters), name: "nomic-\(suffix)", look: look)
         }
+        // Notch player, closed and open, on a 14" MacBook Pro notch (fake track) over the top of a dark wallpaper.
+        let np = NowPlaying()
+        np.title = "Karma Police"; np.artist = "Radiohead"; np.playing = true; np.hasTrack = true
+        np.artwork = NSImage(size: NSSize(width: 64, height: 64), flipped: false) { r in
+            NSGradient(colors: [NSColor(srgbRed: 0.85, green: 0.45, blue: 0.2, alpha: 1),
+                                NSColor(srgbRed: 0.25, green: 0.2, blue: 0.5, alpha: 1)])?.draw(in: r, angle: -60)
+            return true
+        }
+        let geo = NotchGeometry(notchW: 185, notchH: 32, hasNotch: true)
+        for (name, open) in [("notch-closed", false), ("notch-open", true)] {
+            let view = ZStack(alignment: .top) {
+                if let img = wallpaper(true) { Image(nsImage: img).resizable().aspectRatio(contentMode: .fill).blur(radius: 2) }
+                Rectangle().fill(.black.opacity(0.35)).frame(height: geo.notchH)
+                NotchView(np: np, ui: NotchUI(geo: geo, expanded: open))
+            }
+            .frame(width: 640, height: geo.open.height + 40, alignment: .top)
+            .clipped()
+            let host = NSHostingView(rootView: view)
+            let win = NSWindow(contentRect: NSRect(x: -4000, y: 0, width: 640, height: geo.open.height + 40),
+                               styleMask: [.borderless], backing: .buffered, defer: false)
+            win.contentView = host
+            win.orderFrontRegardless()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.45))
+            if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                host.cacheDisplay(in: host.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/\(name).png"))
+            }
+            win.orderOut(nil)
+        }
         if !Loc.missing.isEmpty { FileHandle.standardError.write(Data(("untranslated keys: " + Loc.missing.sorted().joined(separator: " | ") + "\n").utf8)) }
     }
     exit(0)
