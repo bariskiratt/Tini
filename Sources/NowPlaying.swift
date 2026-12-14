@@ -117,23 +117,29 @@ struct NotchGeometry {
     var notchW: CGFloat
     var notchH: CGFloat
     var hasNotch: Bool
-    static let titleFont = NSFont.systemFont(ofSize: 12, weight: .medium)
-    static let maxText: CGFloat = 120
-    var pad: CGFloat { hasNotch ? 10 : 7 }
+    static let titleFont = NSFont.systemFont(ofSize: 11.5, weight: .medium)
+    /// Widest wing. Tight insets leave most of it to the text: ~100 pt for the track, ~109 pt for the artist.
+    static let maxWingW: CGFloat = 140
+    static let gap: CGFloat = 6        // artwork ↔ text, text ↔ bars
+    static let inner: CGFloat = 6      // text ↔ notch
+    static let barsW: CGFloat = 12
+    var pad: CGFloat { hasNotch ? 8 : 6 }
     var art: CGFloat { hasNotch ? notchH - 12 : 16 }
     var closedH: CGFloat { hasNotch ? notchH : 22 }
     /// Centre gap: the notch itself, or a "|" between title and artist on a screen without one.
     var centre: CGFloat { hasNotch ? notchW : 14 }
-    var maxWing: CGFloat { pad + art + 7 + Self.maxText + 10 }
+    var maxWing: CGFloat { Self.maxWingW }
+    var titleCap: CGFloat { maxWing - pad - art - Self.gap - Self.inner }
+    var artistCap: CGFloat { maxWing - Self.inner - Self.gap - Self.barsW - pad }
 
-    static func textW(_ s: String) -> CGFloat {
-        min(ceil((s as NSString).size(withAttributes: [.font: titleFont]).width), maxText)
+    static func textW(_ s: String, cap: CGFloat) -> CGFloat {
+        min(ceil((s as NSString).size(withAttributes: [.font: titleFont]).width), cap)
     }
     /// Closed shape, symmetric like an island: artwork + track on the left of the notch, artist + level bars on the
     /// right. Both wings take the wider side's width, so the notch stays in the middle.
     func wing(title: String, artist: String) -> CGFloat {
-        let l = pad + art + (title.isEmpty ? 0 : 7 + Self.textW(title)) + 10
-        let r = 10 + (artist.isEmpty ? 0 : Self.textW(artist) + 7) + 14 + pad
+        let l = pad + art + (title.isEmpty ? 0 : Self.gap + Self.textW(title, cap: titleCap)) + Self.inner
+        let r = Self.inner + (artist.isEmpty ? 0 : Self.textW(artist, cap: artistCap) + Self.gap) + Self.barsW + pad
         return max(l, r)
     }
     func closed(title: String, artist: String) -> CGSize {
@@ -184,10 +190,10 @@ struct NotchView: View {
         let w = g.wing(title: np.title, artist: np.artist)
         let font = Font(NotchGeometry.titleFont)
         return HStack(spacing: 0) {
-            HStack(spacing: 7) {
+            HStack(spacing: NotchGeometry.gap) {
                 Art(image: np.artwork, size: g.art, radius: 4)
-                Text(np.title).font(font).foregroundStyle(.white.opacity(0.92))
-                    .lineLimit(1).truncationMode(.tail).frame(maxWidth: NotchGeometry.maxText, alignment: .leading)
+                Marquee(text: np.title, color: .white.withAlphaComponent(0.92), right: false)
+                    .frame(width: NotchGeometry.textW(np.title, cap: g.titleCap), height: 16)
             }
             .padding(.leading, g.pad)
             .frame(width: w, alignment: .leading)
@@ -195,10 +201,10 @@ struct NotchView: View {
                 if g.hasNotch { Color.clear } else { Text("|").font(font).foregroundStyle(.white.opacity(0.3)) }
             }
             .frame(width: g.centre)
-            HStack(spacing: 7) {
-                Text(np.artist).font(font).foregroundStyle(.white.opacity(0.6))
-                    .lineLimit(1).truncationMode(.tail).frame(maxWidth: NotchGeometry.maxText, alignment: .trailing)
-                Bars(playing: np.playing).frame(width: 14, height: g.hasNotch ? 12 : 10)
+            HStack(spacing: NotchGeometry.gap) {
+                Marquee(text: np.artist, color: .white.withAlphaComponent(0.6), right: true)
+                    .frame(width: NotchGeometry.textW(np.artist, cap: g.artistCap), height: 16)
+                Bars(playing: np.playing).frame(width: NotchGeometry.barsW, height: g.hasNotch ? 12 : 10)
             }
             .padding(.trailing, g.pad)
             .frame(width: w, alignment: .trailing)
@@ -271,6 +277,90 @@ struct NotchView: View {
     }
 }
 
+/// One line of text. Fits: drawn still. Too long for its width: waits 1.5 s, then scrolls left in a loop with faded
+/// edges. Core Animation moves it in the render server, so scrolling costs the app no CPU.
+struct Marquee: NSViewRepresentable {
+    let text: String
+    let color: NSColor
+    let right: Bool
+    func makeNSView(context: Context) -> MarqueeView { MarqueeView() }
+    func updateNSView(_ v: MarqueeView, context: Context) { v.set(text, color) }
+}
+
+final class MarqueeView: NSView {
+    private let label = CATextLayer()
+    private let fade = CAGradientLayer()
+    private var text = ""
+    private var color = NSColor.white
+    private static let gap: CGFloat = 28
+    private static let speed: CGFloat = 28   // pt/s
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.masksToBounds = true
+        label.font = NotchGeometry.titleFont
+        label.fontSize = NotchGeometry.titleFont.pointSize
+        label.contentsScale = 2
+        label.anchorPoint = .zero
+        layer?.addSublayer(label)
+        fade.startPoint = CGPoint(x: 0, y: 0.5)
+        fade.endPoint = CGPoint(x: 1, y: 0.5)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func set(_ t: String, _ c: NSColor) {
+        guard t != text || c != color else { return }
+        text = t; color = c
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        window.map { label.contentsScale = $0.backingScaleFactor }
+        let font = NotchGeometry.titleFont
+        let w = ceil((text as NSString).size(withAttributes: [.font: font]).width)
+        let lineH = ceil(font.ascender - font.descender)
+        let scroll = w > bounds.width + 1
+        label.removeAllAnimations()
+        label.string = NSAttributedString(string: scroll ? text + String(repeating: " ", count: 6) + text : text,
+                                          attributes: [.font: font, .foregroundColor: color])
+        let fullW = scroll ? 2 * w + Self.gap + 4 : w
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        label.frame = CGRect(x: 0, y: floor((bounds.height - lineH) / 2), width: fullW, height: lineH)
+        CATransaction.commit()
+        if scroll {
+            // The doubled string's second copy starts at the width of "text + 6 spaces".
+            let shift = ceil(((text + String(repeating: " ", count: 6)) as NSString).size(withAttributes: [.font: font]).width)
+            let travel = Double(shift / Self.speed), hold = 1.5
+            let a = CAKeyframeAnimation(keyPath: "transform.translation.x")
+            a.values = [0, 0, -shift]
+            a.keyTimes = [0, NSNumber(value: hold / (hold + travel)), 1]
+            a.duration = hold + travel
+            a.repeatCount = .infinity
+            label.add(a, forKey: "marquee")
+            fade.frame = bounds
+            let edge = NSNumber(value: Double(min(10 / max(bounds.width, 1), 0.2)))
+            fade.colors = [NSColor.clear.cgColor, NSColor.black.cgColor, NSColor.black.cgColor, NSColor.clear.cgColor]
+            let right = NSNumber(value: 1 - edge.doubleValue)
+            let still: [NSNumber] = [0, 0, right, 1], moving: [NSNumber] = [0, edge, right, 1]
+            fade.locations = still
+            // The left edge fades only while the text moves, so the first letter is crisp while it waits.
+            let f = CAKeyframeAnimation(keyPath: "locations")
+            let h = hold / (hold + travel)
+            f.values = [still, still, moving, moving, still]
+            f.keyTimes = [0, NSNumber(value: h), NSNumber(value: h + 0.03), 0.97, 1]
+            f.duration = a.duration
+            f.repeatCount = .infinity
+            fade.removeAllAnimations()
+            fade.add(f, forKey: "edge")
+            layer?.mask = fade
+        } else {
+            layer?.mask = nil
+        }
+    }
+}
+
 final class BarsView: NSView {
     private var bars: [CALayer] = []
     var playing = false { didSet { if playing != oldValue { animate() } } }
@@ -280,7 +370,7 @@ final class BarsView: NSView {
         wantsLayer = true
         for _ in 0..<3 {
             let b = CALayer()
-            b.cornerRadius = 1.5
+            b.cornerRadius = 1.25
             layer?.addSublayer(b)
             bars.append(b)
         }
@@ -291,8 +381,8 @@ final class BarsView: NSView {
         super.layout()
         let h = bounds.height
         for (i, b) in bars.enumerated() {
-            b.bounds = CGRect(x: 0, y: 0, width: 3, height: h)
-            b.position = CGPoint(x: 1.5 + CGFloat(i) * 5.5, y: h / 2)
+            b.bounds = CGRect(x: 0, y: 0, width: 2.5, height: h)
+            b.position = CGPoint(x: 1.25 + CGFloat(i) * 4.75, y: h / 2)
         }
         animate()
     }

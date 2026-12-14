@@ -326,7 +326,8 @@ if let i = args.firstIndex(of: "--snapshot"), args.count > i + 1 {
             return true
         }
         let geo = NotchGeometry(notchW: 185, notchH: 32, hasNotch: true)
-        for (name, open) in [("notch-closed", false), ("notch-open", true)] {
+        for (name, open) in [("notch-closed", false), ("notch-open", true), ("notch-long", false)] {
+            if name == "notch-long" { np.title = "The Adults Are Talking"; np.artist = "The Strokes" }
             let view = ZStack(alignment: .top) {
                 if let img = wallpaper(true) { Image(nsImage: img).resizable().aspectRatio(contentMode: .fill).blur(radius: 2) }
                 Rectangle().fill(.black.opacity(0.35)).frame(height: geo.notchH)
