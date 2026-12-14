@@ -117,33 +117,32 @@ struct NotchGeometry {
     var notchW: CGFloat
     var notchH: CGFloat
     var hasNotch: Bool
-    static let titleFont = NSFont.systemFont(ofSize: 11.5, weight: .medium)
-    /// Widest wing. Tight insets leave most of it to the text: ~100 pt for the track, ~109 pt for the artist.
-    static let maxWingW: CGFloat = 140
-    static let gap: CGFloat = 6        // artwork ↔ text, text ↔ bars
-    static let inner: CGFloat = 6      // text ↔ notch
+    static let titleFont = NSFont.systemFont(ofSize: 11, weight: .medium)
+    static let labelCap: CGFloat = 100   // "Track · Artist"; longer scrolls
+    static let gap: CGFloat = 6          // artwork ↔ text
+    static let inner: CGFloat = 6        // text / bars ↔ notch
     static let barsW: CGFloat = 12
     var pad: CGFloat { hasNotch ? 8 : 6 }
-    var art: CGFloat { hasNotch ? notchH - 12 : 16 }
+    var art: CGFloat { hasNotch ? notchH - 14 : 16 }
     var closedH: CGFloat { hasNotch ? notchH : 22 }
-    /// Centre gap: the notch itself, or a "|" between title and artist on a screen without one.
-    var centre: CGFloat { hasNotch ? notchW : 14 }
-    var maxWing: CGFloat { Self.maxWingW }
-    var titleCap: CGFloat { maxWing - pad - art - Self.gap - Self.inner }
-    var artistCap: CGFloat { maxWing - Self.inner - Self.gap - Self.barsW - pad }
+    var centre: CGFloat { hasNotch ? notchW : 0 }
+    var maxWing: CGFloat { pad + art + Self.gap + Self.labelCap + Self.inner }
 
-    static func textW(_ s: String, cap: CGFloat) -> CGFloat {
-        min(ceil((s as NSString).size(withAttributes: [.font: titleFont]).width), cap)
+    static func label(_ title: String, _ artist: String) -> String {
+        artist.isEmpty ? title : "\(title) · \(artist)"
     }
-    /// Closed shape, symmetric like an island: artwork + track on the left of the notch, artist + level bars on the
-    /// right. Both wings take the wider side's width, so the notch stays in the middle.
-    func wing(title: String, artist: String) -> CGFloat {
-        let l = pad + art + (title.isEmpty ? 0 : Self.gap + Self.textW(title, cap: titleCap)) + Self.inner
-        let r = Self.inner + (artist.isEmpty ? 0 : Self.textW(artist, cap: artistCap) + Self.gap) + Self.barsW + pad
-        return max(l, r)
+    static func textW(_ s: String) -> CGFloat {
+        min(ceil((s as NSString).size(withAttributes: [.font: titleFont]).width), labelCap)
+    }
+    /// Closed shape, kept small: artwork and one "Track · Artist" line left of the notch (the app menus rarely reach
+    /// it), only the level bars right of it, so the status icons there stay visible.
+    func wings(title: String, artist: String) -> (l: CGFloat, r: CGFloat) {
+        let t = Self.label(title, artist)
+        return (pad + art + (t.isEmpty ? 0 : Self.gap + Self.textW(t)) + Self.inner, Self.inner + Self.barsW + pad)
     }
     func closed(title: String, artist: String) -> CGSize {
-        CGSize(width: 2 * wing(title: title, artist: artist) + centre, height: closedH)
+        let w = wings(title: title, artist: artist)
+        return CGSize(width: w.l + centre + w.r, height: closedH)
     }
     /// The window is centred on the notch and wide enough for the longest closed shape and the open one.
     var open: CGSize {
@@ -181,33 +180,26 @@ struct NotchView: View {
         }
         .frame(width: size.width, height: size.height)
         .clipped()
+        .offset(x: open ? 0 : { let w = g.wings(title: np.title, artist: np.artist); return (w.r - w.l) / 2 }())
         .frame(width: g.open.width, height: g.open.height, alignment: .top)
         .environment(\.colorScheme, .dark)
         .animation(.spring(response: 0.32, dampingFraction: 0.82), value: open)
     }
 
     private func closedContent(_ g: NotchGeometry) -> some View {
-        let w = g.wing(title: np.title, artist: np.artist)
-        let font = Font(NotchGeometry.titleFont)
+        let w = g.wings(title: np.title, artist: np.artist)
         return HStack(spacing: 0) {
             HStack(spacing: NotchGeometry.gap) {
                 Art(image: np.artwork, size: g.art, radius: 4)
-                Marquee(text: np.title, color: .white.withAlphaComponent(0.92), right: false)
-                    .frame(width: NotchGeometry.textW(np.title, cap: g.titleCap), height: 16)
+                Marquee(title: np.title, artist: np.artist)
+                    .frame(width: NotchGeometry.textW(NotchGeometry.label(np.title, np.artist)), height: 16)
             }
             .padding(.leading, g.pad)
-            .frame(width: w, alignment: .leading)
-            Group {
-                if g.hasNotch { Color.clear } else { Text("|").font(font).foregroundStyle(.white.opacity(0.3)) }
-            }
-            .frame(width: g.centre)
-            HStack(spacing: NotchGeometry.gap) {
-                Marquee(text: np.artist, color: .white.withAlphaComponent(0.6), right: true)
-                    .frame(width: NotchGeometry.textW(np.artist, cap: g.artistCap), height: 16)
-                Bars(playing: np.playing).frame(width: NotchGeometry.barsW, height: g.hasNotch ? 12 : 10)
-            }
-            .padding(.trailing, g.pad)
-            .frame(width: w, alignment: .trailing)
+            .frame(width: w.l, alignment: .leading)
+            Color.clear.frame(width: g.centre)
+            Bars(playing: np.playing).frame(width: NotchGeometry.barsW, height: g.hasNotch ? 11 : 9)
+                .padding(.leading, NotchGeometry.inner).padding(.trailing, g.pad)
+                .frame(width: w.r)
         }
         .frame(height: g.closedH)
     }
@@ -280,18 +272,18 @@ struct NotchView: View {
 /// One line of text. Fits: drawn still. Too long for its width: waits 1.5 s, then scrolls left in a loop with faded
 /// edges. Core Animation moves it in the render server, so scrolling costs the app no CPU.
 struct Marquee: NSViewRepresentable {
-    let text: String
-    let color: NSColor
-    let right: Bool
+    let title: String
+    let artist: String
     func makeNSView(context: Context) -> MarqueeView { MarqueeView() }
-    func updateNSView(_ v: MarqueeView, context: Context) { v.set(text, color) }
+    func updateNSView(_ v: MarqueeView, context: Context) { v.set(title, artist) }
 }
 
 final class MarqueeView: NSView {
     private let label = CATextLayer()
     private let fade = CAGradientLayer()
-    private var text = ""
-    private var color = NSColor.white
+    private var title = ""
+    private var artist = ""
+    private var text: String { NotchGeometry.label(title, artist) }
     private static let gap: CGFloat = 28
     private static let speed: CGFloat = 28   // pt/s
 
@@ -309,10 +301,20 @@ final class MarqueeView: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    func set(_ t: String, _ c: NSColor) {
-        guard t != text || c != color else { return }
-        text = t; color = c
+    func set(_ t: String, _ a: String) {
+        guard t != title || a != artist else { return }
+        title = t; artist = a
         needsLayout = true
+    }
+
+    /// Track bright, artist dimmed.
+    private func styled(_ font: NSFont) -> NSAttributedString {
+        let out = NSMutableAttributedString(string: title, attributes: [.font: font, .foregroundColor: NSColor.white.withAlphaComponent(0.92)])
+        if !artist.isEmpty {
+            out.append(NSAttributedString(string: " · \(artist)",
+                                          attributes: [.font: font, .foregroundColor: NSColor.white.withAlphaComponent(0.5)]))
+        }
+        return out
     }
 
     override func layout() {
@@ -323,8 +325,15 @@ final class MarqueeView: NSView {
         let lineH = ceil(font.ascender - font.descender)
         let scroll = w > bounds.width + 1
         label.removeAllAnimations()
-        label.string = NSAttributedString(string: scroll ? text + String(repeating: " ", count: 6) + text : text,
-                                          attributes: [.font: font, .foregroundColor: color])
+        let one = styled(font)
+        if scroll {
+            let two = NSMutableAttributedString(attributedString: one)
+            two.append(NSAttributedString(string: String(repeating: " ", count: 6), attributes: [.font: font]))
+            two.append(one)
+            label.string = two
+        } else {
+            label.string = one
+        }
         let fullW = scroll ? 2 * w + Self.gap + 4 : w
         CATransaction.begin(); CATransaction.setDisableActions(true)
         label.frame = CGRect(x: 0, y: floor((bounds.height - lineH) / 2), width: fullW, height: lineH)
@@ -484,8 +493,9 @@ final class NotchPlayer {
         if ui.expanded {
             return NSRect(x: p.frame.midX - 200, y: p.frame.maxY - g.open.height, width: 400, height: g.open.height)
         }
-        let sz = g.closed(title: np.title, artist: np.artist)
-        return NSRect(x: p.frame.midX - sz.width / 2, y: p.frame.maxY - sz.height, width: sz.width, height: sz.height)
+        let w = g.wings(title: np.title, artist: np.artist)
+        return NSRect(x: p.frame.midX - g.centre / 2 - w.l, y: p.frame.maxY - g.closedH,
+                      width: w.l + g.centre + w.r, height: g.closedH)
     }
 
     private func track() {
