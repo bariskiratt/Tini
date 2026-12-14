@@ -118,35 +118,36 @@ struct NotchGeometry {
     var notchH: CGFloat
     var hasNotch: Bool
     static let titleFont = NSFont.systemFont(ofSize: 11, weight: .medium)
-    static let gap: CGFloat = 6
+    static let labelCap: CGFloat = 100   // "Track · Artist"; longer scrolls
+    static let gap: CGFloat = 6          // artwork ↔ text
+    static let inner: CGFloat = 6        // text / bars ↔ notch
     static let barsW: CGFloat = 12
-    static let rowH: CGFloat = 20        // the text row under the notch
-    static let pillCap: CGFloat = 160    // text width on a screen without a notch
     var pad: CGFloat { hasNotch ? 8 : 6 }
     var art: CGFloat { hasNotch ? notchH - 14 : 16 }
-    /// Notch: artwork and bars in small wings beside it. Without one: a single-row pill.
-    var wing: CGFloat { pad + art + 6 }
-    var closedH: CGFloat { hasNotch ? notchH + Self.rowH : 22 }
-    var textCap: CGFloat { hasNotch ? notchW + 2 * wing - 24 : Self.pillCap }
+    var closedH: CGFloat { hasNotch ? notchH : 22 }
+    var centre: CGFloat { hasNotch ? notchW : 0 }
+    var maxWing: CGFloat { pad + art + Self.gap + Self.labelCap + Self.inner }
 
     static func label(_ title: String, _ artist: String) -> String {
         artist.isEmpty ? title : "\(title) · \(artist)"
     }
-    func textW(_ s: String) -> CGFloat {
-        min(ceil((s as NSString).size(withAttributes: [.font: Self.titleFont]).width), textCap)
+    static func textW(_ s: String) -> CGFloat {
+        min(ceil((s as NSString).size(withAttributes: [.font: titleFont]).width), labelCap)
     }
-    /// Closed shape. Notch: a small island, artwork left and bars right of the notch, "Track · Artist" centred in a
-    /// row under it (scrolls when long). Without a notch: artwork, text and bars in one row.
-    func closed(title: String, artist: String) -> CGSize {
-        if hasNotch { return CGSize(width: notchW + 2 * wing, height: closedH) }
+    /// Closed shape, kept small: artwork and one "Track · Artist" line left of the notch (the app menus rarely reach
+    /// it), only the level bars right of it, so the status icons there stay visible.
+    func wings(title: String, artist: String) -> (l: CGFloat, r: CGFloat) {
         let t = Self.label(title, artist)
-        return CGSize(width: pad + art + (t.isEmpty ? 0 : Self.gap + textW(t)) + Self.gap + Self.barsW + pad, height: closedH)
+        return (pad + art + (t.isEmpty ? 0 : Self.gap + Self.textW(t)) + Self.inner, Self.inner + Self.barsW + pad)
     }
-    /// The window is centred on the notch and wide enough for the closed and the open shape.
+    func closed(title: String, artist: String) -> CGSize {
+        let w = wings(title: title, artist: artist)
+        return CGSize(width: w.l + centre + w.r, height: closedH)
+    }
+    /// The window is centred on the notch and wide enough for the longest closed shape and the open one.
     var open: CGSize {
-        CGSize(width: max(hasNotch ? notchW + 2 * wing : 2 * pad + art + barsGap + Self.pillCap, 400), height: notchH + 80)
+        CGSize(width: max(centre + 2 * maxWing, 400), height: notchH + 80)
     }
-    private var barsGap: CGFloat { 2 * Self.gap + Self.barsW }
 
     static func of(_ s: NSScreen) -> NotchGeometry {
         let top = s.safeAreaInsets.top
@@ -171,7 +172,7 @@ struct NotchView: View {
     var body: some View {
         let g = ui.geo, open = ui.expanded
         let size = open ? CGSize(width: 400, height: g.open.height) : g.closed(title: np.title, artist: np.artist)
-        let radius: CGFloat = open ? 20 : (g.hasNotch ? 14 : 11)
+        let radius: CGFloat = open ? 20 : (g.hasNotch ? 10 : 11)
         ZStack(alignment: .top) {
             UnevenRoundedRectangle(bottomLeadingRadius: radius, bottomTrailingRadius: radius, style: .continuous)
                 .fill(.black)
@@ -179,35 +180,28 @@ struct NotchView: View {
         }
         .frame(width: size.width, height: size.height)
         .clipped()
+        .offset(x: open ? 0 : { let w = g.wings(title: np.title, artist: np.artist); return (w.r - w.l) / 2 }())
         .frame(width: g.open.width, height: g.open.height, alignment: .top)
         .environment(\.colorScheme, .dark)
         .animation(.spring(response: 0.32, dampingFraction: 0.82), value: open)
     }
 
-    @ViewBuilder private func closedContent(_ g: NotchGeometry) -> some View {
-        let text = NotchGeometry.label(np.title, np.artist)
-        let bars = Bars(playing: np.playing).frame(width: NotchGeometry.barsW, height: g.hasNotch ? 11 : 9)
-        if g.hasNotch {
-            VStack(spacing: 0) {
-                HStack(spacing: 0) {
-                    Art(image: np.artwork, size: g.art, radius: 4).frame(width: g.wing)
-                    Color.clear.frame(width: g.notchW)
-                    bars.frame(width: g.wing)
-                }
-                .frame(height: g.notchH)
-                Marquee(title: np.title, artist: np.artist)
-                    .frame(width: g.textW(text), height: 16)
-                    .frame(height: NotchGeometry.rowH - 4)
-            }
-        } else {
+    private func closedContent(_ g: NotchGeometry) -> some View {
+        let w = g.wings(title: np.title, artist: np.artist)
+        return HStack(spacing: 0) {
             HStack(spacing: NotchGeometry.gap) {
                 Art(image: np.artwork, size: g.art, radius: 4)
-                Marquee(title: np.title, artist: np.artist).frame(width: g.textW(text), height: 16)
-                bars
+                Marquee(title: np.title, artist: np.artist)
+                    .frame(width: NotchGeometry.textW(NotchGeometry.label(np.title, np.artist)), height: 16)
             }
-            .padding(.horizontal, g.pad)
-            .frame(height: g.closedH)
+            .padding(.leading, g.pad)
+            .frame(width: w.l, alignment: .leading)
+            Color.clear.frame(width: g.centre)
+            Bars(playing: np.playing).frame(width: NotchGeometry.barsW, height: g.hasNotch ? 11 : 9)
+                .padding(.leading, NotchGeometry.inner).padding(.trailing, g.pad)
+                .frame(width: w.r)
         }
+        .frame(height: g.closedH)
     }
 
     private func expandedContent(_ g: NotchGeometry) -> some View {
@@ -499,8 +493,9 @@ final class NotchPlayer {
         if ui.expanded {
             return NSRect(x: p.frame.midX - 200, y: p.frame.maxY - g.open.height, width: 400, height: g.open.height)
         }
-        let sz = g.closed(title: np.title, artist: np.artist)
-        return NSRect(x: p.frame.midX - sz.width / 2, y: p.frame.maxY - sz.height, width: sz.width, height: sz.height)
+        let w = g.wings(title: np.title, artist: np.artist)
+        return NSRect(x: p.frame.midX - g.centre / 2 - w.l, y: p.frame.maxY - g.closedH,
+                      width: w.l + g.centre + w.r, height: g.closedH)
     }
 
     private func track() {

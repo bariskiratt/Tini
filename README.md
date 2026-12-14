@@ -18,7 +18,7 @@ Set each app's volume (0–200%), send it to a different output, add EQ and effe
 - **Profiles** (Focus, Meeting, Movie/Music) and your own saved layouts.
 - **Auto-ducking**: other apps drop to 25% while FaceTime, Zoom, Teams, Discord or Slack is playing.
 - **Global shortcuts**: `⌃⌥T` open the panel, `⌃⌥M` mute the front app, `⌃⌥↑ / ⌃⌥↓` change its volume.
-- **Spotify in the notch**: a small island around the MacBook notch shows the cover, level bars and "title · artist" centred under the notch, long names scroll (a small pill on screens without one); hover to open it with previous / play-pause / next. Turn it off in Settings. Reads Spotify through AppleScript, so macOS asks once for Automation permission.
+- **Spotify in the notch**: the playing track's cover and "title · artist" sit beside the MacBook notch, long names scroll (a small pill on screens without one); hover to open it with previous / play-pause / next. Turn it off in Settings. Reads Spotify through AppleScript, so macOS asks once for Automation permission.
 - **English and Turkish**: switch with the `TR | EN` toggle in the header.
 - Native AppKit look, light and dark mode, launch at login.
 
@@ -88,7 +88,7 @@ Tını processes audio live and never records it. It makes no network requests. 
   - **Görüşmede otomatik kıs (Ducking)**: FaceTime/Zoom/Teams/Discord/Slack ses çalarken diğer uygulamaları otomatik %25'e kısar, bitince geri açar.
   - **AirPods telefonda kalsın / Mac'te kalsın** (biri seçilir; ilk açılışta Bluetooth izni ister): "telefonda" açıkken AirPods'un Mac'e her bağlanışı hemen kapatılır; "Mac'te" açıkken telefon AirPods'u çekerse Tını 1, 3 ve 6. saniyede geri bağlar, kutuya konunca 3 denemede vazgeçer.
   - **Global klavye kısayolları** (Erişilebilirlik izni gerektirmez): `⌃⌥T` paneli aç/kapat, `⌃⌥M` ön plandaki uygulamayı sustur, `⌃⌥↑ / ⌃⌥↓` ön plandaki uygulamanın sesini %10 artır/azalt.
-  - **Çentikte Spotify şarkısını göster** (varsayılan açık): MacBook çentiğinin çevresinde küçük bir ada: yanlarda kapak ve ses çubukları, çentiğin altında ortada "şarkı · sanatçı", uzun adlar kayar (çentiksiz ekranda üst ortada ince hap); üstüne gelince açılır, önceki / çal-duraklat / sonraki düğmeleri çıkar. Spotify kapalı ya da duraklatılmışsa gizlenir. Bilgi Spotify'ın AppleScript sözlüğünden okunur; macOS bir kez Otomasyon izni sorar.
+  - **Çentikte Spotify şarkısını göster** (varsayılan açık): çalan şarkının kapağı ve "şarkı · sanatçı" satırı MacBook çentiğinin yanında durur, uzun adlar kayar (çentiksiz ekranda üst ortada ince hap); üstüne gelince açılır, önceki / çal-duraklat / sonraki düğmeleri çıkar. Spotify kapalı ya da duraklatılmışsa gizlenir. Bilgi Spotify'ın AppleScript sözlüğünden okunur; macOS bir kez Otomasyon izni sorar.
 - Yerel AppKit `NSMenu` açılır menüleri, `NSVisualEffectView` (`.popover`) malzeme arka planı, tek vurgu rengi (Tını çivit-mor), açık ve koyu tema.
 
 ### Nasıl çalışır
