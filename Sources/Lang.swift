@@ -45,6 +45,13 @@ func Lf(_ trFormat: String, _ args: CVarArg...) -> String {
 func Lpct(_ n: Int) -> String { Loc.shared.lang == .tr ? "%\(n)" : "\(n)%" }
 
 private let english: [String: String] = [
+    "Tekrar dene": "Retry",
+    "Temiz ses (EQ dengeleme ve sınırlayıcı)": "Clean audio (auto EQ headroom and limiter)",
+    "Seçili çıkış koparsa uygulamayı sustur": "Mute the app if its selected output disconnects",
+    "Spotify kapaklarını internetten indir": "Download Spotify artwork from the internet",
+    "Çıkış bekleniyor": "Waiting for output",
+    "Cihaz bağlı değil. Ses bu çıkış geri gelince açılacak.": "Output disconnected. Audio resumes when the device returns.",
+    "Sınırlayıcı devrede. Sesi veya ön kazancı azaltabilirsin.": "Limiter active. Try lowering the volume or preamp.",
     "%@ Mac'e bağlanmadı, telefonda kaldı": "%@ stayed with your phone (not connected to this Mac)",
     "%@ Mac'e geri alındı": "%@ reconnected to this Mac",
     "Uygulama ya da cihaz bu sırada kapandı. Ses yeniden başlayınca Tını tekrar dener.": "The app or device closed just now. Tını will retry when audio starts again.",

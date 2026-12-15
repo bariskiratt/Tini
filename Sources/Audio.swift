@@ -308,26 +308,16 @@ enum Compressor {
 
 // MARK: - One app's tap: capture its audio, apply EQ + AU + balance + compressor + gain, play to a device (or only meter it)
 
-/// Shared with the real-time IOProc through raw pointers (no locks, no allocation, no Swift class access).
-/// state: [0] target gain  [1] current gain  [2] input sum of squares (ch0)  [3] output sum of squares (ch0)
-///        [4] samples  [5] active EQ bank (0 = bypass, 1 or 2)  [6] peak since last read
-///        [7] L/R balance (-1…+1)  [8] compressor level (0=off, 1..3)  [9] comp env ch0  [10] comp env ch1
-///        [11] sampleRate  [12] output sum of squares (ch1)
-/// eq:    two coefficient banks of 10 bands × 5 doubles (0..<100), then filter state 2 ch × 10 bands × 2 (100..<140)
-/// The gain in [0] is the whole linear factor the Mixer wants: volume × Overdrive multiplier × EQ preamp × ducking.
+/// Scratch counters for the legacy tone test. Playback controls use StereoEngine's atomic mailbox.
 final class AppTap {
-    static let stateCount = 16
-    static let eqCount = 140
-    let state = UnsafeMutablePointer<Float>.allocate(capacity: AppTap.stateCount)
-    let eq = UnsafeMutablePointer<Double>.allocate(capacity: AppTap.eqCount)
+    let state = UnsafeMutablePointer<Float>.allocate(capacity: 13)
+    private var engine: StereoEngine?
     private let auScratchL: UnsafeMutablePointer<Float>?
     private let auScratchR: UnsafeMutablePointer<Float>?
     let auProcessor: AUProcessor?
     let deviceUID: String?          // nil = meter-only tap (original audio keeps playing untouched)
     let objects: Set<AudioObjectID>
     private(set) var sampleRate: Double = 48000
-    private(set) var eqGains = EQ.flat
-    private(set) var eqQ = EQ.flatQ
     private var tapID = AudioObjectID(0)
     private var aggID = AudioObjectID(0)
     private var procID: AudioDeviceIOProcID?
@@ -364,18 +354,12 @@ final class AppTap {
 
     /// `deviceUID == nil` creates a meter-only tap: unmuted, no output, used for level meters of untouched apps.
     /// `global == true` taps the whole system mix (meter only if `deviceUID == nil`, or real System EQ if `deviceUID != nil`).
-    init(objects: Set<AudioObjectID>, deviceUID: String?, gain: Float, eqGains: [Float] = EQ.flat, eqQ: [Float] = EQ.flatQ,
+    init(objects: Set<AudioObjectID>, deviceUID: String?, gain: Float, chain: EQChain = EQChain(),
          balance: Float = 0, compressor: Int = 0, auDescriptor: AUDescriptor? = nil, auParams: [UInt32: Float] = [:],
          global: Bool = false, excluding: [AudioObjectID] = []) throws {
         self.objects = objects
         self.deviceUID = deviceUID
-        state.initialize(repeating: 0, count: AppTap.stateCount)
-        eq.initialize(repeating: 0, count: AppTap.eqCount)
-        state[0] = gain
-        state[1] = gain
-        state[7] = max(-1, min(1, balance))
-        state[8] = Float(max(0, min(3, compressor)))
-        state[11] = 48000
+        state.initialize(repeating: 0, count: 13)
         let meterOnly = deviceUID == nil
 
         let desc = global ? CATapDescription(stereoGlobalTapButExcludeProcesses: excluding)
@@ -414,81 +398,47 @@ final class AppTap {
         // The IOProc runs at the aggregate's rate; EQ coefficients and AU must match it.
         let aggRate: Float64 = aggID.get(kAudioDevicePropertyNominalSampleRate, default: Float64(0))
         if aggRate > 0 { sampleRate = aggRate }
-        state[11] = Float(sampleRate)
-
-        if !meterOnly, let aud = auDescriptor, let proc = AUProcessor(descriptor: aud, sampleRate: sampleRate, params: auParams) {
-            self.auProcessor = proc
-            let sl = UnsafeMutablePointer<Float>.allocate(capacity: AUProcessor.maxFrames)
-            let sr = UnsafeMutablePointer<Float>.allocate(capacity: AUProcessor.maxFrames)
-            sl.initialize(repeating: 0, count: AUProcessor.maxFrames)
-            sr.initialize(repeating: 0, count: AUProcessor.maxFrames)
-            self.auScratchL = sl
-            self.auScratchR = sr
-        } else {
-            self.auProcessor = nil
-            self.auScratchL = nil
-            self.auScratchR = nil
+        let dsp = StereoEngine(rate: sampleRate)
+        engine = dsp
+        dsp.publish(RenderSettings(gain: gain, balance: balance, compressor: compressor, chain: chain))
+        if !meterOnly, let aud = auDescriptor {
+            self.auProcessor = AUProcessor(descriptor: aud, sampleRate: sampleRate, params: auParams)
+        } else { self.auProcessor = nil }
+        func scratch() -> UnsafeMutablePointer<Float>? {
+            guard !meterOnly else { return nil }
+            let p = UnsafeMutablePointer<Float>.allocate(capacity: AUProcessor.maxFrames)
+            p.initialize(repeating: 0, count: AUProcessor.maxFrames)
+            return p
         }
-
-        setEQ(eqGains, q: eqQ)
-        let s = state, e = eq, au = auProcessor, sl = auScratchL, sr = auScratchR
+        self.auScratchL = scratch()
+        self.auScratchR = scratch()
+        let s = state, au = auProcessor, sl = auScratchL, sr = auScratchR
         st = AudioDeviceCreateIOProcIDWithBlock(&procID, aggID, nil) { _, inData, _, outData, _ in
-            AppTap.render(inData, outData, tapChannels, s, e, meterOnly, au, sl, sr)
+            AppTap.render(inData, outData, tapChannels, s, dsp, meterOnly, au, sl, sr)
         }
         guard st == noErr else { cleanup(); throw Failure(step: "ioproc", status: st) }
         st = AudioDeviceStart(aggID, procID)
         guard st == noErr else { cleanup(); throw Failure(step: "start", status: st) }
     }
 
-    var gain: Float {
-        get { state[0] }
-        set { state[0] = newValue }
-    }
-
-    var balance: Float {
-        get { state[7] }
-        set { state[7] = max(-1, min(1, newValue)) }
-    }
-
-    var compressor: Int {
-        get { Int(state[8]) }
-        set { state[8] = Float(max(0, min(3, newValue))) }
-    }
-
-    /// Writes the new coefficients into the bank the IOProc is NOT using, then flips the bank index.
-    func setEQ(_ gains: [Float], q: [Float] = EQ.flatQ) {
-        guard gains.count == EQ.bands, q.count == EQ.bands else { return }
-        if aggID != 0 {
-            let liveRate: Float64 = aggID.get(kAudioDevicePropertyNominalSampleRate, default: 0)
-            if liveRate > 0 { sampleRate = liveRate; state[11] = Float(liveRate) }
-        }
-        eqGains = gains
-        eqQ = q
-        if EQ.isFlat(gains) { state[5] = 0; return }
-        let current = Int(state[5])
-        if current == 0 { for i in 100..<AppTap.eqCount { eq[i] = 0 } }   // IOProc isn't filtering: safe to clear history
-        let next = current == 1 ? 2 : 1
-        let base = (next - 1) * 50
-        for b in 0..<EQ.bands {
-            let k = EQ.coefficients(band: b, gainDB: Double(gains[b]), q: Double(q[b]), fs: sampleRate)
-            for j in 0..<5 { eq[base + b * 5 + j] = k[j] }
-        }
-        state[5] = Float(next)
-    }
-
-    /// Peak level since the last call (0…1+), then resets it.
-    func takePeak() -> Float {
-        let p = state[6]
-        state[6] = 0
-        return p
+    func configure(_ p: RenderSettings) { engine?.publish(p) }
+    func takePeak() -> Float { engine?.takePeak() ?? 0 }
+    #if TINI_LIVE_TEST
+    func takeInputPeak() -> Float { engine?.takeInputPeak() ?? 0 }
+    #endif
+    func takeLimited() -> Bool { engine?.takeLimited() ?? false }
+    var rateChanged: Bool {
+        guard aggID != 0 else { return false }
+        let live: Float64 = aggID.get(kAudioDevicePropertyNominalSampleRate, default: 0)
+        return live > 0 && abs(live - sampleRate) > 0.5
     }
 
     /// Real-time render: tap streams are the last input buffers. Meter-only taps just measure the peak.
-    private static func render(_ inData: UnsafePointer<AudioBufferList>,
+    static func render(_ inData: UnsafePointer<AudioBufferList>,
                                _ outData: UnsafeMutablePointer<AudioBufferList>,
                                _ tapChannels: Int,
                                _ s: UnsafeMutablePointer<Float>,
-                               _ e: UnsafeMutablePointer<Double>,
+                               _ dsp: StereoEngine,
                                _ meterOnly: Bool,
                                _ au: AUProcessor?,
                                _ auL: UnsafeMutablePointer<Float>?,
@@ -506,33 +456,22 @@ final class AppTap {
         guard ch > 0 else { return }
 
         if meterOnly {
-            var peak = s[6]
+            var peak: Float = 0
             for bi in first..<ins.count {
                 guard let d = ins[bi].mData?.assumingMemoryBound(to: Float.self) else { continue }
                 let n = Int(ins[bi].mDataByteSize) / 4
                 for i in 0..<n { let a = abs(d[i]); if a > peak { peak = a } }
             }
-            s[6] = peak
+            dsp.meter(peak)
             return
         }
-
-        let g0 = s[1], g1 = s[0]
-        let bank = Int(s[5])
-        let coef: UnsafeMutablePointer<Double>? = bank == 1 ? e : bank == 2 ? e + 50 : nil
-        let bal = s[7]
-        let compLevel = Int(s[8])
-        let fs = s[11] > 0 ? s[11] : 48000
-        let useAU = au != nil && auL != nil && auR != nil
-        let limit = g0 > 1 || g1 > 1 || coef != nil || compLevel > 0 || useAU
-        var peak = s[6]
-        var lastFrames = 0
 
         // Helper to locate a tap input channel inside `ins`.
         func findInput(_ want: Int) -> (UnsafeMutablePointer<Float>, Int, Int, Int)? {
             var k = 0, bi = first
             while bi < ins.count {
                 let n = Int(ins[bi].mNumberChannels)
-                if want < k + n, let d = ins[bi].mData?.assumingMemoryBound(to: Float.self) {
+                if want >= k, want < k + n, let d = ins[bi].mData?.assumingMemoryBound(to: Float.self) {
                     let iFrames = Int(ins[bi].mDataByteSize) / (4 * max(n, 1))
                     return (d, n, want - k, iFrames)
                 }
@@ -541,92 +480,39 @@ final class AppTap {
             return nil
         }
 
-        // If an Audio Unit effect is attached, run EQ → AU in preallocated stereo scratch buffers first.
-        var auFrames = 0
-        if let au, let sl = auL, let sr = auR {
-            let in0 = findInput(0)
-            let in1 = findInput(ch == 1 ? 0 : 1) ?? in0
-            if let (sp0, st0, off0, nf0) = in0, let (sp1, st1, off1, nf1) = in1 {
-                auFrames = min(min(nf0, nf1), AUProcessor.maxFrames)
-                for f in 0..<auFrames {
-                    var v0 = Double(sp0[f * st0 + off0])
-                    var v1 = Double(sp1[f * st1 + off1])
-                    if let c = coef {
-                        let z0 = e + 100, z1 = e + 120
-                        for b in 0..<10 {
-                            let cb = c + b * 5
-                            let zb0 = z0 + b * 2
-                            let y0 = cb[0] * v0 + zb0[0]
-                            zb0[0] = cb[1] * v0 - cb[3] * y0 + zb0[1]
-                            zb0[1] = cb[2] * v0 - cb[4] * y0
-                            v0 = y0
-                            let zb1 = z1 + b * 2
-                            let y1 = cb[0] * v1 + zb1[0]
-                            zb1[0] = cb[1] * v1 - cb[3] * y1 + zb1[1]
-                            zb1[1] = cb[2] * v1 - cb[4] * y1
-                            v1 = y1
-                        }
-                    }
-                    sl[f] = Float(v0)
-                    sr[f] = Float(v1)
+        guard let sl = auL, let sr = auR, let left = findInput(0) else { return }
+        guard let right = ch == 1 ? left : findInput(1) else { return }
+        func destination(_ want: Int) -> (UnsafeMutablePointer<Float>, Int, Int)? {
+            var k = 0
+            for b in outs {
+                let n = Int(b.mNumberChannels)
+                if want >= k, want < k+n, let data = b.mData?.assumingMemoryBound(to: Float.self) {
+                    return (data+(want-k), n, Int(b.mDataByteSize)/(4*n))
                 }
-                au.processRT(left: sl, right: sr, frames: auFrames)
+                k += n
             }
+            return nil
         }
-
-        var outIndex = 0
-        for ob in outs {
-            guard let od = ob.mData?.assumingMemoryBound(to: Float.self) else { continue }
-            let onc = Int(ob.mNumberChannels)
-            guard onc > 0 else { continue }
-            let oFrames = Int(ob.mDataByteSize) / (4 * onc)
-            for oc in 0..<onc {
-                defer { outIndex += 1 }
-                guard outIndex < 2 else { continue }
-                let want = ch == 1 ? 0 : outIndex
-                guard let (sp, stride, off, iFrames) = findInput(want) else { continue }
-                let frames = useAU ? min(oFrames, auFrames) : min(oFrames, iFrames)
-                lastFrames = frames
-                let step = frames > 0 ? (g1 - g0) / Float(frames) : 0
-                let z = e + 100 + outIndex * 20
-                let balGain: Float = outIndex == 0 ? (bal > 0 ? 1 - bal : 1) : (bal < 0 ? 1 + bal : 1)
-                var compEnv = s[9 + outIndex]
-                var g = g0
-                let scratch = outIndex == 0 ? auL : auR
-                for f in 0..<frames {
-                    let x = sp[f * stride + off]
-                    var sample: Float
-                    if useAU, let sc = scratch {
-                        sample = sc[f]
-                    } else {
-                        var v = Double(x)
-                        if let c = coef {
-                            for b in 0..<10 {
-                                let cb = c + b * 5, zb = z + b * 2
-                                let y = cb[0] * v + zb[0]
-                                zb[0] = cb[1] * v - cb[3] * y + zb[1]
-                                zb[1] = cb[2] * v - cb[4] * y
-                                v = y
-                            }
-                        }
-                        sample = Float(v)
-                    }
-                    if compLevel > 0 {
-                        sample = Compressor.process(sample, env: &compEnv, level: compLevel, fs: fs)
-                    }
-                    var y = sample * g * balGain
-                    if limit { y = Limiter.soft(y) } else if y > 1 { y = 1 } else if y < -1 { y = -1 }
-                    od[f * onc + oc] = y
-                    let a = abs(y); if a > peak { peak = a }
-                    if outIndex == 0 { s[2] += x * x; s[3] += y * y }
-                    else if outIndex == 1 { s[12] += y * y }
-                    g += step
-                }
-                s[9 + outIndex] = compEnv
+        guard let dl = destination(0) else { return }
+        let dr = destination(1)
+        let total = min(left.3, right.3, dl.2, dr?.2 ?? dl.2)
+        var start = 0
+        while start < total {
+            let frames = min(total-start, AUProcessor.maxFrames)
+            for i in 0..<frames {
+                sl[i] = left.0[(start+i)*left.1+left.2]
+                sr[i] = right.0[(start+i)*right.1+right.2]
+                s[2] += sl[i]*sl[i]
             }
+            dsp.process(sl, sr, frames: frames, au: au)
+            for i in 0..<frames {
+                dl.0[(start+i)*dl.1] = sl[i]
+                if let dr { dr.0[(start+i)*dr.1] = sr[i] }
+                s[3] += sl[i]*sl[i]; s[12] += sr[i]*sr[i]
+            }
+            start += frames
         }
-        s[6] = peak
-        if lastFrames > 0 { s[1] = g1; s[4] += Float(lastFrames) }
+        s[4] += Float(total)
     }
 
     /// Stop order: stop → destroy IOProc → destroy aggregate → destroy tap.
@@ -644,7 +530,6 @@ final class AppTap {
         auScratchL?.deallocate()
         auScratchR?.deallocate()
         state.deallocate()
-        eq.deallocate()
     }
 }
 

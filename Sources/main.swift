@@ -288,6 +288,14 @@ if let i = args.firstIndex(of: "--snapshot"), args.count > i + 1 {
             let meters = Meters.preview(levels, system: 0.8, input: 0.46)
             snap(Panel().environmentObject(mPanel).environmentObject(meters), name: "panel-\(suffix)", look: look)
 
+            let quality = Mixer.preview()
+            quality.setCleanAudio(true)
+            quality.setWaitForDevice(true)
+            quality.update("com.apple.Safari") { $0.deviceUID = "disconnected" }
+            let qualityMeters = Meters.preview(levels.filter { $0.key != "com.apple.Safari" },
+                                                system: 0.8, input: 0.46, limiting: ["com.spotify.client"])
+            snap(Panel().environmentObject(quality).environmentObject(qualityMeters), name: "quality-\(suffix)", look: look)
+
             let mExpanded = Mixer.preview(expanded: "com.spotify.client")
             snap(Panel().environmentObject(mExpanded).environmentObject(meters), name: "expanded-\(suffix)", look: look)
 
@@ -352,4 +360,5 @@ if let i = args.firstIndex(of: "--snapshot"), args.count > i + 1 {
     exit(0)
 }
 
+guard InstanceLock.enter() else { exit(0) }
 TiniApp.main()

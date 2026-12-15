@@ -246,6 +246,8 @@ struct Panel: View {
                 .help(Lf("Ayrıntı: %@", err.code))
             Spacer(minLength: 0)
             if err.permission {
+                Button(L("Tekrar dene")) { mixer.retryCapture() }
+                    .controlSize(.small).fixedSize()
                 Button { NSWorkspace.shared.open(Problem.privacyURL) } label: {
                     Text(L("Sistem Ayarları'nı aç"))
                         .font(.system(size: T.small, weight: .medium))
@@ -259,7 +261,9 @@ struct Panel: View {
                 .fixedSize()
                 .help(L("Gizlilik ve Güvenlik › Ses Kaydı bölümünü açar"))
             }
-            PlainIconButton(symbol: "xmark", size: T.small, help: L("Kapat")) { mixer.lastError = nil }
+            if !mixer.captureBlocked {
+                PlainIconButton(symbol: "xmark", size: T.small, help: L("Kapat")) { mixer.lastError = nil }
+            }
         }
         .padding(.horizontal, Col.pad).padding(.vertical, Col.pad)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.cardFill))
@@ -286,6 +290,10 @@ struct SettingsMenuButton: View {
                         .item(title: L("Açılışta başlat"), symbol: "power.circle", checked: mixer.launchAtLogin) {
                             mixer.setLaunchAtLogin(!mixer.launchAtLogin)
                         },
+                        .item(title: L("Temiz ses (EQ dengeleme ve sınırlayıcı)"), symbol: "waveform",
+                              checked: mixer.cleanAudio) { mixer.setCleanAudio(!mixer.cleanAudio) },
+                        .item(title: L("Seçili çıkış koparsa uygulamayı sustur"), symbol: "headphones",
+                              checked: mixer.waitForDevice) { mixer.setWaitForDevice(!mixer.waitForDevice) },
                         .item(title: L("Görüşmede otomatik kıs (Ducking)"), symbol: "phone.down.waves.left.and.right",
                               checked: mixer.duckingEnabled) {
                             mixer.setDucking(!mixer.duckingEnabled)
@@ -305,6 +313,10 @@ struct SettingsMenuButton: View {
                         .item(title: L("Çentikte Spotify şarkısını göster"), symbol: "music.note",
                               checked: NotchPlayer.shared.enabled) {
                             NotchPlayer.shared.enabled.toggle()
+                        },
+                        .item(title: L("Spotify kapaklarını internetten indir"), symbol: "photo",
+                              checked: NotchPlayer.shared.np.allowArtwork) {
+                            NotchPlayer.shared.np.allowArtwork.toggle()
                         },
                         .divider,
                         .submenu(title: L("Favori ekle"), items: favoriteItems),
@@ -959,6 +971,8 @@ struct AppRow: View {
         let s = mixer.setting(app.id)
         let fav = mixer.favorites.contains(app.id)
         let routed = mixer.device(s.deviceUID)
+        let waiting = mixer.waiting(s)
+        let limited = meters.limiting.contains(app.id) && !s.muted && !waiting
         let dim: Double = !app.isRunning ? 0.45 : app.isPlaying ? 1 : 0.72
         let sat: Double = !app.isRunning ? 0.25 : app.isPlaying ? 1 : 0.6
         let fxActive = s.hasActiveFX
@@ -1009,15 +1023,19 @@ struct AppRow: View {
             .opacity(app.isRunning ? 1 : 0.6)
 
             PercentText(value: s.gain, muted: s.muted)
+                .overlay(alignment: .bottom) {
+                    if limited { Capsule().fill(Color.orange).frame(width: 18, height: 2) }
+                }
                 .opacity(dim)
                 .contentShape(Rectangle())
                 .onTapGesture(count: 2) { mixer.update(app.id) { $0.gain = 1 } }
-                .help(L("Çift tıkla: %100'e döndür"))
+                .help(limited ? L("Sınırlayıcı devrede. Sesi veya ön kazancı azaltabilirsin.") : L("Çift tıkla: %100'e döndür"))
 
-            DevicePopup(title: routed?.name ?? L("Sistem çıkışı"),
-                        symbol: routed?.symbol() ?? "arrow.uturn.up",
-                        highlighted: routed != nil,
-                        help: routed.map { Lf("%@ cihazına yönlendirildi", $0.name) } ?? L("Sistem çıkışını izliyor"),
+            DevicePopup(title: waiting ? L("Çıkış bekleniyor") : routed?.name ?? L("Sistem çıkışı"),
+                        symbol: waiting ? "speaker.slash" : routed?.symbol() ?? "arrow.uturn.up",
+                        highlighted: waiting || routed != nil,
+                        help: waiting ? L("Cihaz bağlı değil. Ses bu çıkış geri gelince açılacak.") :
+                            routed.map { Lf("%@ cihazına yönlendirildi", $0.name) } ?? L("Sistem çıkışını izliyor"),
                         width: Col.device,
                         dimmed: !app.isPlaying,
                         items: {
@@ -1054,13 +1072,14 @@ struct AppRow: View {
     private func rowTooltip(_ s: AppSetting, routed: AudioDevice?) -> String {
         var parts = [app.name]
         if !app.isRunning { parts.append(L("kapalı")) }
+        else if mixer.waiting(s) { parts.append(L("Çıkış bekleniyor")) }
         else if let rem = mixer.timedMuteRemaining(app.id) { parts.append(Lf("süreli sessiz (%@)", rem)) }
         else if s.muted { parts.append(L("sessizde")) }
         else if app.isPlaying { parts.append(L("çalıyor")) }
         else { parts.append(L("boşta")) }
         if s.driveActive { parts.append("Overdrive \(s.driveMultiplier)×") }
         if s.compActive { parts.append(L("Kompresör")) }
-        if s.eqActive { parts.append("EQ: \(L(mixer.presetName(s)))") }
+        if s.eqActive { parts.append("EQ: \(EQ.displayName(mixer.presetName(s)))") }
         else if s.eqShaped { parts.append(L("EQ kapalı")) }
         if let au = s.auEffect, s.auActive { parts.append(L(au.name)) }
         if abs(s.balanceValue) >= 0.05 { parts.append(s.balanceValue < 0 ? L("Sol") : L("Sağ")) }
@@ -1072,7 +1091,7 @@ struct AppRow: View {
         var active: [String] = []
         if s.driveActive { active.append("Overdrive \(s.driveMultiplier)×") }
         if s.compActive { active.append(L("Kompresör")) }
-        if s.eqActive { active.append("EQ (\(L(mixer.presetName(s))))") }
+        if s.eqActive { active.append("EQ (\(EQ.displayName(mixer.presetName(s))))") }
         if let au = s.auEffect, s.auActive { active.append(L(au.name)) }
         if abs(s.balanceValue) >= 0.05 { active.append(L("Denge")) }
         if expanded { return L("Efektleri gizle") }
@@ -2118,6 +2137,14 @@ struct DBValueField: View {
     }
 }
 
+extension EQ {
+    /// Saved preset names are user text, even when they match another UI string.
+    static func displayName(_ name: String) -> String {
+        if name == "Özel" || allBuiltInPresets.contains(where: { $0.name == name }) { return L(name) }
+        return name
+    }
+}
+
 /// EQ preset popup: built-in presets + Headphone AutoEQ submenu + user-saved presets.
 struct EQPresetPopup: View {
     @EnvironmentObject var mixer: Mixer
@@ -2131,7 +2158,7 @@ struct EQPresetPopup: View {
                 .font(.system(size: T.small, weight: .medium))
                 .foregroundStyle(.secondary)
                 .frame(width: 16)
-            Text(L(current))
+            Text(EQ.displayName(current))
                 .font(.system(size: T.small))
                 .foregroundStyle(.primary.opacity(0.88))
                 .lineLimit(1)
@@ -2145,7 +2172,7 @@ struct EQPresetPopup: View {
         .frame(width: width, height: Col.ctlH)
         .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Palette.controlFill))
         .overlay {
-            NativeMenuTrigger(help: Lf("Hazır EQ ayarı: %@", L(current))) {
+            NativeMenuTrigger(help: Lf("Hazır EQ ayarı: %@", EQ.displayName(current))) {
                 var list: [PopupItem] = EQ.presets.map { p in
                     .item(title: L(p.name), symbol: "slider.vertical.3", checked: p.name == current) {
                         mixer.applyPreset(p, to: appID)

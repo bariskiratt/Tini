@@ -203,6 +203,31 @@ final class Mixer: ObservableObject {
     @Published private(set) var systemEQByDevice: [String: SystemEQSetting] = [:]
     @Published private(set) var favorites: Set<String> = []
     @Published var lastError: Problem?
+    @Published private(set) var captureBlocked = false
+    private var gate = CaptureGate()
+
+    func retryCapture() {
+        gate.reset()
+        captureBlocked = false
+        lastError = nil
+        refresh()
+    }
+
+    private func makeTap(_ key: String, _ name: String, _ create: () throws -> AppTap) -> AppTap? {
+        guard gate.allows(key, now: ProcessInfo.processInfo.systemUptime) else { return nil }
+        do {
+            let tap = try create()
+            if lastError?.app == name && !captureBlocked { lastError = nil }
+            return tap
+        } catch {
+            if let failure = error as? AppTap.Failure {
+                gate.failed(key, error: failure, now: ProcessInfo.processInfo.systemUptime)
+                if gate.blocked { captureBlocked = true }
+            }
+            lastError = Problem(app: name, error)
+            return nil
+        }
+    }
     @Published private(set) var micAuthorized = false
     @Published var expandedFX: String?          // app id or Mixer.systemEQID whose effects tray is open
     @Published var collapsed: Set<String> = []  // collapsed cards ("sistem", "uygulamalar")
@@ -210,6 +235,8 @@ final class Mixer: ObservableObject {
     @Published private(set) var profiles: [QuickProfile] = []
     @Published private(set) var activeProfileName: String? = nil
     @Published private(set) var timedMutes: [String: Date] = [:]
+    @Published private(set) var cleanAudio = false
+    @Published private(set) var waitForDevice = false
     @Published private(set) var duckingEnabled = false
     @Published private(set) var duckingActive = false
     @Published private(set) var launchAtLogin = false
@@ -323,6 +350,8 @@ final class Mixer: ObservableObject {
                let saved = try? JSONDecoder().decode([QuickProfile].self, from: data) {
                 profiles = saved
             }
+            cleanAudio = d.bool(forKey: "cleanAudio")
+            waitForDevice = d.bool(forKey: "waitForDevice")
             duckingEnabled = d.bool(forKey: "duckingEnabled")
             hotkeysEnabled = d.object(forKey: "hotkeysEnabled") == nil ? false : d.bool(forKey: "hotkeysEnabled")
             launchAtLogin = LoginItem.isEnabled
@@ -377,6 +406,7 @@ final class Mixer: ObservableObject {
         if !isPreview, let data = try? JSONEncoder().encode(systemEQByDevice) {
             UserDefaults.standard.set(data, forKey: "systemEQByDevice")
         }
+        for id in Array(taps.keys) where taps[id]?.deviceUID == uid { apply(id) }
         syncSystemEQTap()
     }
 
@@ -430,10 +460,11 @@ final class Mixer: ObservableObject {
             let running = [NSRunningApplication(processIdentifier: owner), NSRunningApplication(processIdentifier: pid)]
                 .compactMap { $0 }.first(where: Mixer.isUserApp)
             let key: String, name: String, icon: NSImage?
-            if let r = running, let bid = r.bundleIdentifier, bid != ownBundle {
-                key = bid; name = r.localizedName ?? bid; icon = r.icon
-            } else if pid == alwaysShowPID {
+            if pid == alwaysShowPID {
+                // Never include the launching app's audio in an isolated self-test.
                 key = "pid:\(pid)"; name = key; icon = nil
+            } else if let r = running, let bid = r.bundleIdentifier, bid != ownBundle {
+                key = bid; name = r.localizedName ?? bid; icon = r.icon
             } else {
                 continue
             }
@@ -510,7 +541,9 @@ final class Mixer: ObservableObject {
         settings[id] = s == AppSetting() ? nil : s
         activeProfileName = nil
         if !isPreview, alwaysShowPID == nil, let data = try? JSONEncoder().encode(settings) { UserDefaults.standard.set(data, forKey: "settings") }
+        let previous = taps[id]
         apply(id)
+        if previous !== taps[id] { syncSystemEQTap() }
     }
 
     func toggleFavorite(_ id: String) {
@@ -611,17 +644,14 @@ final class Mixer: ObservableObject {
             let musicSet: Set<String> = ["com.spotify.client", "com.apple.Music"]
             for app in apps {
                 if muteSet.contains(app.id) { update(app.id) { $0.muted = true } }
-                else if musicSet.contains(app.id) { update(app.id) { $0.muted = false; $0.gain = 0.4 } }
+                else if musicSet.contains(app.id) { update(app.id) { $0.gain = 0.4 } }
             }
             activeProfileName = kind.rawValue
             showToast(L("Odak profili uygulandı"))
         case .meeting:
-            for app in apps {
-                if Mixer.commBundleIDs.contains(app.id) {
-                    update(app.id) { $0.muted = false; $0.gain = 1.0 }
-                } else {
-                    update(app.id) { $0.muted = false; $0.gain = 0.15 }
-                }
+            // Preserve media levels and explicit mutes. Only duck while there is call audio.
+            for app in apps where Mixer.commBundleIDs.contains(app.id) {
+                update(app.id) { $0.gain = 1 }
             }
             setDucking(true)
             activeProfileName = kind.rawValue
@@ -630,7 +660,6 @@ final class Mixer: ObservableObject {
             let lively = EQ.presets.first { $0.name == "Canlı" }
             for app in apps {
                 update(app.id) {
-                    $0.muted = false
                     if ["com.spotify.client", "com.apple.Music", "com.apple.Safari", "com.google.Chrome"].contains(app.id) {
                         $0.eq = lively?.gains; $0.eqOff = nil
                     }
@@ -663,6 +692,7 @@ final class Mixer: ObservableObject {
             if !isPreview, let data = try? JSONEncoder().encode(systemEQByDevice) {
                 UserDefaults.standard.set(data, forKey: "systemEQByDevice")
             }
+            for id in Array(taps.keys) { apply(id) }
             syncSystemEQTap()
         }
         if let d = p.ducking { setDucking(d) }
@@ -682,6 +712,24 @@ final class Mixer: ObservableObject {
     }
 
     // MARK: Settings (Ducking, Launch at Login, Global Hotkeys)
+
+    func setCleanAudio(_ on: Bool) {
+        cleanAudio = on
+        guard !isPreview else { return }
+        if alwaysShowPID == nil { UserDefaults.standard.set(on, forKey: "cleanAudio") }
+        refresh()
+    }
+
+    func setWaitForDevice(_ on: Bool) {
+        waitForDevice = on
+        guard !isPreview else { return }
+        if alwaysShowPID == nil { UserDefaults.standard.set(on, forKey: "waitForDevice") }
+        refresh()
+    }
+
+    func waiting(_ setting: AppSetting) -> Bool {
+        waitForDevice && setting.deviceUID != nil && device(setting.deviceUID) == nil
+    }
 
     func setDucking(_ on: Bool) {
         duckingEnabled = on
@@ -839,6 +887,14 @@ final class Mixer: ObservableObject {
         duckingActive && !Mixer.commBundleIDs.contains(id)
     }
 
+    static func plan(_ s: AppSetting, device: SystemEQSetting, clean: Bool,
+                     ducked: Bool, waiting: Bool) -> RenderSettings {
+        let trim = device.eqActive ? EQ.linear(device.preampDB) : 1
+        let gain: Float = waiting ? 0 : s.outputGain * trim * (ducked ? 0.25 : 1)
+        return RenderSettings(gain: gain, balance: s.balanceValue, compressor: s.compActive ? s.compStrength : 0,
+            chain: EQChain(app: s.eqEffective, appQ: s.eqQs, device: device.eqEffective, deviceQ: device.eqQs, clean: clean))
+    }
+
     private func apply(_ id: String) {
         guard !isPreview else { return }
         let s = setting(id)
@@ -850,26 +906,23 @@ final class Mixer: ObservableObject {
         }
         let defaultUID = outputs.first { $0.id == defaultOutput }?.uid
         let wanted = s.deviceUID.flatMap { uid in outputs.contains { $0.uid == uid } ? uid : nil } ?? defaultUID
-        guard let uid = wanted else { return }
-        let gain = s.outputGain * (ducked ? 0.25 : 1.0)
-        let comp = s.compActive ? s.compStrength : 0
+        guard let uid = wanted else {
+            if waiting(s) { taps[id]?.configure(RenderSettings(gain: 0)) }
+            return
+        }
+        let plan = Mixer.plan(s, device: systemEQByDevice[uid] ?? SystemEQSetting(),
+                              clean: cleanAudio, ducked: ducked, waiting: waiting(s))
         let wantAU = s.auActive ? s.auEffect : nil
-
-        if let t = taps[id], t.deviceUID == uid, t.objects == app.objects, t.auProcessor?.descriptor == wantAU {
-            t.gain = gain
-            t.balance = s.balanceValue
-            t.compressor = comp
-            if t.eqGains != s.eqEffective || t.eqQ != s.eqQs { t.setEQ(s.eqEffective, q: s.eqQs) }
+        if let t = taps[id], t.deviceUID == uid, t.objects == app.objects,
+           t.auProcessor?.descriptor == wantAU, !t.rateChanged {
+            t.configure(plan)
             return
         }
         taps.removeValue(forKey: id)?.stop()
         meterTaps.removeValue(forKey: id)?.stop()
-        do {
-            taps[id] = try AppTap(objects: app.objects, deviceUID: uid, gain: gain, eqGains: s.eqEffective, eqQ: s.eqQs,
-                                  balance: s.balanceValue, compressor: comp, auDescriptor: wantAU, auParams: s.auParams ?? [:])
-            lastError = nil
-        } catch {
-            lastError = Problem(app: app.name, error)
+        taps[id] = makeTap(id, app.name) {
+            try AppTap(objects: app.objects, deviceUID: uid, gain: plan.gain, chain: plan.chain,
+                                  balance: plan.balance, compressor: plan.compressor, auDescriptor: wantAU, auParams: s.auParams ?? [:])
         }
         syncSystemMeters()
     }
@@ -887,17 +940,18 @@ final class Mixer: ObservableObject {
             return p == ownPID || (responsiblePID?(p) ?? p) == ownPID
         }
         let excluded = Array(Set(own + taps.values.flatMap(\.objects))).sorted()
-        let gain = EQ.linear(seq.preampDB)
-        if let t = systemEQTap, systemEQDeviceUID == uid, systemEQExcluded == excluded {
-            t.gain = gain
-            if t.eqGains != seq.eqEffective || t.eqQ != seq.eqQs { t.setEQ(seq.eqEffective, q: seq.eqQs) }
+        let plan = Mixer.plan(AppSetting(), device: seq, clean: cleanAudio, ducked: false, waiting: false)
+        if let t = systemEQTap, systemEQDeviceUID == uid, systemEQExcluded == excluded, !t.rateChanged {
+            t.configure(plan)
             return
         }
         systemEQTap?.stop()
         systemEQDeviceUID = uid
         systemEQExcluded = excluded
-        systemEQTap = try? AppTap(objects: [], deviceUID: uid, gain: gain, eqGains: seq.eqEffective, eqQ: seq.eqQs,
-                                  global: true, excluding: excluded)
+        systemEQTap = makeTap("system-eq", L("Sistem EQ")) {
+            try AppTap(objects: [], deviceUID: uid, gain: plan.gain, chain: plan.chain,
+                       global: true, excluding: excluded)
+        }
     }
 
     // MARK: Meters (only while the panel is visible)
@@ -919,7 +973,9 @@ final class Mixer: ObservableObject {
             if systemTap == nil || excluded != systemExcluded {
                 systemTap?.stop()
                 systemExcluded = excluded
-                systemTap = try? AppTap(objects: [], deviceUID: nil, gain: 1, global: true, excluding: excluded)
+                systemTap = makeTap("system-meter", L("Çıkış")) {
+                    try AppTap(objects: [], deviceUID: nil, gain: 1, global: true, excluding: excluded)
+                }
             }
             let defaultInKind = inputs.first { $0.id == defaultInput }?.kind
             if micAuthorized, defaultInKind != .bluetooth {
@@ -964,7 +1020,9 @@ final class Mixer: ObservableObject {
         guard want else { meterTaps.removeValue(forKey: app.id)?.stop(); return }
         if meterTaps[app.id]?.objects == app.objects { return }
         meterTaps.removeValue(forKey: app.id)?.stop()
-        meterTaps[app.id] = try? AppTap(objects: app.objects, deviceUID: nil, gain: 1)
+        meterTaps[app.id] = makeTap("meter." + app.id, app.name) {
+            try AppTap(objects: app.objects, deviceUID: nil, gain: 1)
+        }
     }
 
     func takePeaks() -> [String: Float] {
@@ -991,6 +1049,8 @@ final class Mixer: ObservableObject {
 /// Level meters live in their own object so a 20 Hz update only redraws the meter views.
 @MainActor
 final class Meters: ObservableObject {
+    @Published private(set) var limiting: Set<String> = []
+    private var limitUntil: [String: Date] = [:]
     @Published private(set) var levels: [String: Float] = [:]
     @Published private(set) var system: Float = 0
     @Published private(set) var input: Float = 0
@@ -1003,9 +1063,10 @@ final class Meters: ObservableObject {
 
     init(mixer: Mixer?) { self.mixer = mixer }
 
-    static func preview(_ levels: [String: Float], system: Float = 0, input: Float = 0) -> Meters {
+    static func preview(_ levels: [String: Float], system: Float = 0, input: Float = 0, limiting: Set<String> = []) -> Meters {
         let m = Meters(mixer: nil)
         m.levels = levels
+        m.limiting = limiting
         m.system = system
         m.input = input
         m.holds = levels.mapValues { min(1, $0 + 0.09) }
@@ -1026,6 +1087,7 @@ final class Meters: ObservableObject {
         guard let mixer, !mixer.isPreview else { return }
         timer?.invalidate(); timer = nil
         mixer.setMetering(false)
+        limiting = []; limitUntil = [:]
         levels = [:]; system = 0; input = 0
         holds = [:]; systemHold = 0; inputHold = 0; holdAge = [:]
     }
@@ -1052,6 +1114,11 @@ final class Meters: ObservableObject {
             let l = max(v, old - 0.04)
             if l > 0.005 { next[app.id] = l }
         }
+        let now = Date()
+        limitUntil = limitUntil.filter { $0.value > now }
+        for (id,tap) in mixer.taps where tap.takeLimited() { limitUntil[id] = now.addingTimeInterval(0.6) }
+        let lit = Set(limitUntil.keys)
+        if lit != limiting { limiting = lit }
         if next != levels { levels = next }
         var nh: [String: Float] = [:]
         for app in mixer.apps {

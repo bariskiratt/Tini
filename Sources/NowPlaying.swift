@@ -3,7 +3,7 @@ import Combine
 import SwiftUI
 
 // Notch "now playing" for Spotify. The track comes from Spotify's AppleScript dictionary (MediaRemote returns nothing to
-// third-party apps on current macOS). Updated by Spotify's distributed notification (track change, play, pause); a 5 s
+// third-party apps on current macOS). Updated by Spotify's distributed notification (track change, play, pause); a 30 s
 // poll while Spotify runs is only a fallback (one AppleScript query costs ~50 ms).
 
 @MainActor
@@ -20,14 +20,35 @@ final class NowPlaying: ObservableObject {
     private var artURL = ""
     private var timer: Timer?
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
-    private lazy var query = NSAppleScript(source: """
+    private let spotifyQueue = DispatchQueue(label: "com.baris.tini.spotify", qos: .userInitiated)
+    private var pending = false
+    private var refreshAgain = false
+    private var generation = 0
+    private var lastUpdate: TimeInterval?
+    private var retry: DispatchWorkItem?
+    private var artworkTask: URLSessionDataTask?
+    private var artworkGeneration = 0
+    var allowArtwork: Bool {
+        get { UserDefaults.standard.bool(forKey: "tini.downloadArtwork") }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "tini.downloadArtwork")
+            clearArtwork()
+            if newValue && !observers.isEmpty { refresh() }
+        }
+    }
+
+    private let query = """
         tell application "Spotify"
             set s to player state as string
             if s is "stopped" then return s
             set t to current track
-            return s & tab & (name of t) & tab & (artist of t) & tab & (artwork url of t)
+            set cover to ""
+            try
+                set cover to artwork url of t
+            end try
+            return s & tab & (name of t) & tab & (artist of t) & tab & cover
         end tell
-        """)
+        """
 
     var spotifyRunning: Bool { !NSRunningApplication.runningApplications(withBundleIdentifier: Self.spotifyID).isEmpty }
 
@@ -35,8 +56,11 @@ final class NowPlaying: ObservableObject {
         guard observers.isEmpty else { return }
         let dist = DistributedNotificationCenter.default()
         observers.append((dist, dist.addObserver(forName: .init("com.spotify.client.PlaybackStateChanged"), object: nil,
-                                                 queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refresh() }
+                                                 queue: .main) { [weak self] note in
+            MainActor.assumeIsolated {
+                guard let self, !self.observers.isEmpty, self.spotifyRunning else { return }
+                if !self.applyNotification(note.userInfo) || self.allowArtwork { self.refresh() }
+            }
         }))
         let ws = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
@@ -60,7 +84,7 @@ final class NowPlaying: ObservableObject {
     private func syncTimer() {
         if spotifyRunning {
             if timer == nil {
-                timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+                timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
                     MainActor.assumeIsolated { self?.refresh() }
                 }
             }
@@ -72,43 +96,124 @@ final class NowPlaying: ObservableObject {
     }
 
     private func clear() {
+        generation &+= 1
+        refreshAgain = false
+        retry?.cancel(); retry = nil
+        lastUpdate = nil
         hasTrack = false; playing = false
+        clearArtwork()
+    }
+
+    // Avoid running synchronous Apple events on the UI thread. Script text is static or
+    // drawn solely from Command, never built from the track title or an artwork URL.
+    nonisolated private static func run(_ script: String) -> String? {
+        guard !NSRunningApplication.runningApplications(withBundleIdentifier: spotifyID).isEmpty else { return nil }
+        let p = Process(), pipe = Pipe()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        p.arguments = ["-e", "with timeout of 3 seconds" + "\n" + script + "\nend timeout"]
+        p.standardOutput = pipe
+        p.standardError = FileHandle.nullDevice
+        do { try p.run() } catch { return nil }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        guard p.terminationStatus == 0 else { return nil }
+        return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .newlines)
+    }
+
+    // Spotify broadcasts track data locally. Never accept commands or URLs from a notification.
+    @discardableResult func applyNotification(_ info: [AnyHashable: Any]?) -> Bool {
+        guard let state = (info?["Player State"] as? String)?.lowercased() else { return false }
+        if state == "stopped" { clear(); return true }
+        guard state == "playing" || state == "paused" else { return false }
+        guard let name = info?["Name"] as? String, !name.isEmpty,
+              let artist = info?["Artist"] as? String else { return false }
+        generation &+= 1  // an older query must not overwrite this notification
+        refreshAgain = false
+        updateTrack(name, artist, playing: state == "playing")
+        return true
+    }
+
+    private func updateTrack(_ name: String, _ performer: String, playing active: Bool) {
+        retry?.cancel(); retry = nil
+        lastUpdate = ProcessInfo.processInfo.systemUptime
+        if title != name || artist != performer { clearArtwork() }
+        if title != name { title = name }
+        if artist != performer { artist = performer }
+        if playing != active { playing = active }
+        if !hasTrack { hasTrack = true }
     }
 
     func refresh() {
-        guard spotifyRunning, let script = query else { clear(); return }
-        var err: NSDictionary?
-        let out = script.executeAndReturnError(&err).stringValue ?? ""
-        let parts = out.components(separatedBy: "\t")
-        guard err == nil, parts.count == 4 else { clear(); return }
-        if title != parts[1] { title = parts[1] }
-        if artist != parts[2] { artist = parts[2] }
-        let isPlaying = parts[0] == "playing"
-        if playing != isPlaying { playing = isPlaying }
-        if !hasTrack { hasTrack = true }
+        guard !observers.isEmpty, spotifyRunning else { clear(); return }
+        guard !pending else { refreshAgain = true; return }
+        pending = true
+        let ticket = generation, script = query
+        spotifyQueue.async { [weak self] in
+            let output = Self.run(script)
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.pending = false
+                if self.generation == ticket { self.receive(output) }
+                if self.refreshAgain { self.refreshAgain = false; self.refresh() }
+            }
+        }
+    }
+
+    func receive(_ output: String?) {
+        if output == "stopped" { clear(); return }
+        let parts = (output ?? "").components(separatedBy: "\t")
+        guard parts.count == 4, ["playing", "paused"].contains(parts[0]), !parts[1].isEmpty else {
+            // A timeout is not a stop. Keep fresh metadata and retry at most once per query cycle.
+            if let lastUpdate, ProcessInfo.processInfo.systemUptime - lastUpdate > 35 { clear() }
+            guard !observers.isEmpty else { return }
+            if retry != nil { retry = nil; return }
+            let item = DispatchWorkItem { [weak self] in self?.refresh() }
+            retry = item
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: item)
+            return
+        }
+        updateTrack(parts[1], parts[2], playing: parts[0] == "playing")
         loadArtwork(parts[3])
     }
 
+    private func clearArtwork() {
+        artworkGeneration &+= 1
+        artworkTask?.cancel()
+        artworkTask = nil; artwork = nil; artURL = ""
+    }
+
+    static func coverURL(_ url: String) -> URL? {
+        guard let u = URL(string: url), u.scheme == "https", let h = u.host,
+              h == "i.scdn.co" || h.hasSuffix(".scdn.co") || h.hasSuffix(".spotifycdn.com")
+        else { return nil }
+        return u
+    }
+
     private func loadArtwork(_ url: String) {
-        guard url != artURL else { return }
+        guard allowArtwork, url != artURL else { return }
+        clearArtwork()
+        guard let u = Self.coverURL(url) else { return }
         artURL = url
-        guard let u = URL(string: url) else { artwork = nil; return }
-        URLSession.shared.dataTask(with: u) { [weak self] data, _, _ in
-            let img = data.flatMap(NSImage.init(data:))
-            DispatchQueue.main.async { MainActor.assumeIsolated {
-                if self?.artURL == url { self?.artwork = img }
-            } }
-        }.resume()
+        let ticket = artworkGeneration
+        artworkTask = URLSession.shared.dataTask(with: u) { [weak self] data, _, _ in
+            DispatchQueue.main.async {
+                guard let self, self.artworkGeneration == ticket, self.allowArtwork else { return }
+                self.artwork = data.flatMap(NSImage.init(data:))
+                if self.artwork == nil { self.artURL = "" }
+            }
+        }
+        artworkTask?.resume()
     }
 
     enum Command: String { case playpause, previous = "previous track", next = "next track" }
 
     func send(_ c: Command) {
         guard spotifyRunning else { return }
-        var err: NSDictionary?
-        NSAppleScript(source: "tell application \"Spotify\" to \(c.rawValue)")?.executeAndReturnError(&err)
-        if c == .playpause { playing.toggle() }   // instant feedback; the next refresh confirms
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { MainActor.assumeIsolated { self.refresh() } }
+        let command = "tell application \"Spotify\" to " + c.rawValue
+        spotifyQueue.async { [weak self] in
+            _ = Self.run(command)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in self?.refresh() }
+        }
     }
 }
 
