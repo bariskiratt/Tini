@@ -9,14 +9,14 @@ for lang in tr en; do
     "$app/Contents/MacOS/Tini" --snapshot "$dir/$lang" --lang "$lang" 2>"$dir/$lang.log" || { cat "$dir/$lang.log"; exit 1; }
     if grep -F 'untranslated keys:' "$dir/$lang.log"; then exit 1; fi
     files=("$dir/$lang"/*.png(N))
-    [[ ${#files} == 25 ]] || { echo "$lang: expected 25 snapshots"; exit 1; }
+    [[ ${#files} == 33 ]] || { echo "$lang: expected 33 snapshots"; exit 1; }
     for file in "${files[@]}"; do
         [[ -s "$file" && -s "$dir/tr/${file:t}" ]] || exit 1
         sips -g pixelWidth -g pixelHeight "$file" | awk '/pixel(Width|Height):/ && $2 > 0 {n++} END {exit n != 2}'
     done
-    for panel in panel quality compact eq; do
+    for panel in panel quality compact eq settings-audio settings-devices settings-appearance settings-general; do
         if cmp -s "$dir/$lang/$panel-light.png" "$dir/$lang/$panel-dark.png"; then exit 1; fi
     done
 done
 if cmp -s "$dir/tr/panel-dark.png" "$dir/en/panel-dark.png"; then exit 1; fi
-echo 'PASS 50 bilingual snapshots, dimensions, appearance variants and localization'
+echo 'PASS 66 bilingual snapshots, dimensions, appearance variants and localization'

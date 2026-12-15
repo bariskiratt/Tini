@@ -314,6 +314,11 @@ if let i = args.firstIndex(of: "--snapshot"), args.count > i + 1 {
                                                 system: 0.8, input: 0.46, limiting: ["com.spotify.client"])
             snap(Panel().environmentObject(quality).environmentObject(qualityMeters), name: "quality-\(suffix)", look: look)
 
+            for section in SettingsSection.allCases {
+                snap(Panel(section: section).environmentObject(quality).environmentObject(qualityMeters),
+                     name: "settings-\(section.rawValue)-\(suffix)", look: look)
+            }
+
             quality.setCompact(true)
             quality.setSpectrum(false)
             snap(Panel().environmentObject(quality).environmentObject(qualityMeters), name: "compact-\(suffix)", look: look)

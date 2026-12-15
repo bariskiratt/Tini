@@ -103,23 +103,6 @@ struct SpectrumStrip: View {
 
 @MainActor
 extension Mixer {
-    func automationMenu(calls: Bool) -> PopupItem {
-        let current = calls ? memory.onCall : currentOutputUID.flatMap { memory.bindings[$0] }
-        var items: [PopupItem] = [
-            .item(title:L("Otomasyon kapalı"),checked:current == nil) { self.bindProfile(nil,calls:calls) }
-        ]
-        if profiles.isEmpty {
-            items.append(.item(title:L("Önce Profiller’den bir düzen kaydet"),disabled:true) {})
-        }
-        for profile in profiles {
-            items.append(.item(title:profile.name,checked:current == profile.name) {
-                self.bindProfile(profile.name,calls:calls)
-            })
-        }
-        let device = device(currentOutputUID)?.name ?? L("Çıkış")
-        return .submenu(title:calls ? L("Görüşme sırasında") : Lf("%@ seçildiğinde",device),items:items)
-    }
-
     func spotifyScroll(_ delta: CGFloat) -> Int {
         let id = NowPlaying.spotifyID
         var amount = setting(id).gain

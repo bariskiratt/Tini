@@ -150,15 +150,25 @@ struct Panel: View {
     @EnvironmentObject var meters: Meters
     @ObservedObject private var loc = Loc.shared
 
+    @State private var section: SettingsSection?
+
+    init(section: SettingsSection? = nil) {
+        _section = State(initialValue: section)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: Col.pad) {
-            if mixer.compactMode {
-                header.padding(.horizontal,Col.pad).padding(.vertical,2)
+            if let section {
+                SettingsPane(selected: section, navigate: { self.section = $0 })
             } else {
-                SystemCard(header: header)
+                if mixer.compactMode {
+                    header.padding(.horizontal, Col.pad).padding(.vertical, 2)
+                } else {
+                    SystemCard(header: header)
+                }
+                if mixer.spectrumEnabled { SpectrumStrip(values: meters.spectrum) }
+                AppsCard()
             }
-            if mixer.spectrumEnabled { SpectrumStrip(values:meters.spectrum) }
-            AppsCard()
             if let err = mixer.lastError { errorBanner(err) }
         }
         .id(loc.lang)   // language switch: rebuild the whole tree so every L() string re-renders
@@ -171,7 +181,13 @@ struct Panel: View {
             }
         }
         .background(WindowVisibility { visible in
-            if visible { mixer.refresh(); meters.start() } else { meters.stop() }
+            if visible {
+                mixer.refresh()
+                meters.start()
+            } else {
+                meters.stop()
+                if !mixer.isPreview { DispatchQueue.main.async { section = nil } }
+            }
         })
     }
 
@@ -227,7 +243,8 @@ struct Panel: View {
             .disabled(mixer.settings.isEmpty && !mixer.currentSystemEQ.eqShaped)
             .opacity(mixer.settings.isEmpty && !mixer.currentSystemEQ.eqShaped ? 0.35 : 1)
 
-            SettingsMenuButton()
+            PlainIconButton(symbol: "gearshape", help: L("Ayarlar")) { section = .audio }
+                .accessibilityLabel(L("Ayarlar"))
 
             PlainIconButton(symbol: "power", help: L("Tını'dan çık")) {
                 EQWindowManager.shared.closeAll()
@@ -274,104 +291,6 @@ struct Panel: View {
         .padding(.horizontal, Col.pad).padding(.vertical, Col.pad)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.cardFill))
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Palette.cardStroke, lineWidth: 0.75))
-    }
-}
-
-/// Header gear menu: Launch at Login, Auto-Ducking, Global Shortcuts.
-struct SettingsMenuButton: View {
-    @EnvironmentObject var mixer: Mixer
-    @State private var hover = false
-
-    var body: some View {
-        Image(systemName: "gearshape")
-            .font(.system(size: T.body, weight: .medium))
-            .imageScale(.small)
-            .foregroundStyle(hover ? Color.primary : Color.secondary)
-            .frame(width: Col.ctlH, height: Col.ctlH)
-            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(hover ? Palette.controlHover : .clear))
-            .frame(width: Col.hit, height: Col.hit)
-            .overlay {
-                NativeMenuTrigger(help: L("Ayarlar (Açılışta başlat, Otomatik kısma, AirPods kilidi, Global kısayollar, Çentik oynatıcı, Favori ekle)")) {
-                    [
-                        .item(title: L("Açılışta başlat"), symbol: "power.circle", checked: mixer.launchAtLogin) {
-                            mixer.setLaunchAtLogin(!mixer.launchAtLogin)
-                        },
-                        .item(title: L("Temiz ses (EQ dengeleme ve sınırlayıcı)"), symbol: "waveform",
-                              checked: mixer.cleanAudio) { mixer.setCleanAudio(!mixer.cleanAudio) },
-                        .item(title: L("Seçili çıkış koparsa uygulamayı sustur"), symbol: "headphones",
-                              checked: mixer.waitForDevice) { mixer.setWaitForDevice(!mixer.waitForDevice) },
-                        .item(title:L("Yüksek uygulama seslerini dengele"),symbol:"waveform.badge.minus",checked:mixer.leveling) {
-                            mixer.setLeveling(!mixer.leveling)
-                        },
-                        .submenu(title:L("Cihazlar ve profiller"),items:[
-                            .item(title:L("Ses ve efektleri cihaza göre hatırla"),symbol:"speaker.wave.2",checked:mixer.memory.enabled) {
-                                mixer.rememberDevices(!mixer.memory.enabled)
-                            },
-                            mixer.automationMenu(calls:false),mixer.automationMenu(calls:true)
-                        ]),
-                        .submenu(title:L("Görünüm"),items:[
-                            .item(title:L("Frekans spektrumu"),symbol:"waveform",checked:mixer.spectrumEnabled) {
-                                mixer.setSpectrum(!mixer.spectrumEnabled)
-                            },
-                            .item(title:L("Kompakt görünüm"),symbol:"rectangle.compress.vertical",checked:mixer.compactMode) {
-                                mixer.setCompact(!mixer.compactMode)
-                            }
-                        ]),
-                        .item(title: L("Görüşmede otomatik kıs (Ducking)"), symbol: "phone.down.waves.left.and.right",
-                              checked: mixer.duckingEnabled) {
-                            mixer.setDucking(!mixer.duckingEnabled)
-                        },
-                        .item(title: L("AirPods telefonda kalsın (Mac'e bağlanmasın)"), symbol: "iphone",
-                              checked: mixer.airPodsMode == .phone) {
-                            mixer.setAirPodsMode(mixer.airPodsMode == .phone ? .off : .phone)
-                        },
-                        .item(title: L("AirPods Mac'te kalsın (telefona kaymasın)"), symbol: "laptopcomputer",
-                              checked: mixer.airPodsMode == .mac) {
-                            mixer.setAirPodsMode(mixer.airPodsMode == .mac ? .off : .mac)
-                        },
-                        .item(title: L("Global kısayollar (⌃⌥T, ⌃⌥M, ⌃⌥↑↓)"), symbol: "keyboard",
-                              checked: mixer.hotkeysEnabled) {
-                            mixer.setHotkeysEnabled(!mixer.hotkeysEnabled)
-                        },
-                        .item(title: L("Çentikte Spotify şarkısını göster"), symbol: "music.note",
-                              checked: NotchPlayer.shared.enabled) {
-                            NotchPlayer.shared.enabled.toggle()
-                        },
-                        .item(title: L("Spotify kapaklarını internetten indir"), symbol: "photo",
-                              checked: NotchPlayer.shared.np.allowArtwork) {
-                            NotchPlayer.shared.np.allowArtwork.toggle()
-                        },
-                        .divider,
-                        .submenu(title: L("Favori ekle"), items: favoriteItems),
-                        .submenu(title: L("Dil"), items: [
-                            .item(title: "Türkçe", checked: Loc.shared.lang == .tr) { Loc.shared.lang = .tr },
-                            .item(title: "English", checked: Loc.shared.lang == .en) { Loc.shared.lang = .en },
-                        ]),
-                        .divider,
-                        Updates.menu(),
-                        .item(title: L("Tüm ayarları sıfırla"), symbol: "arrow.counterclockwise",
-                              disabled: mixer.settings.isEmpty && !mixer.currentSystemEQ.eqShaped) {
-                            mixer.resetAll()
-                            EQWindowManager.shared.closeAll()
-                            AUWindowManager.shared.closeAll()
-                        },
-                        .item(title: L("Tını'dan çık"), symbol: "power") {
-                            EQWindowManager.shared.closeAll()
-                            AUWindowManager.shared.closeAll()
-                            mixer.stopAll()
-                            NSApp.terminate(nil)
-                        }
-                    ]
-                }
-            }
-            .onHover { hover = $0 }
-    }
-
-    /// Pin any listed audio app as a favorite (stays listed and on top even when closed).
-    private var favoriteItems: [PopupItem] {
-        let candidates = mixer.apps.filter { !mixer.favorites.contains($0.id) }
-        if candidates.isEmpty { return [.item(title: L("Eklenebilecek uygulama yok"), disabled: true) {}] }
-        return candidates.map { app in .item(title: app.name, symbol: "star") { mixer.toggleFavorite(app.id) } }
     }
 }
 

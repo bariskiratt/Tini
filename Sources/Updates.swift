@@ -19,8 +19,11 @@ enum Updates {
         #endif
     }
 
-    static func menu() -> PopupItem {
-        let version = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? ""
+    static var version: String {
+        Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? ""
+    }
+
+    static func menuItems() -> [PopupItem] {
         var items: [PopupItem] = []
         #if canImport(Sparkle)
         let updater = controller.updater
@@ -42,6 +45,6 @@ enum Updates {
         items.append(.item(title:L("Sürüm notları"),symbol:"arrow.up.right") {
             NSWorkspace.shared.open(URL(string:"https://github.com/bariskiratt/Tini/releases")!)
         })
-        return .submenu(title:"Tını " + version,items:items)
+        return items
     }
 }

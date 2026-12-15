@@ -9,14 +9,18 @@ Set each app's volume (0–200%), send it to a different output, add EQ and effe
 
 <p align="center"><img src="docs/panel-dark.png" width="640" alt="Tını panel, dark mode"></p>
 
-## 0.9.5
+## Settings in 0.9.6
 
-- **Settings → Devices and profiles** remembers app volume and effects by output. Assign a saved layout to a device or a call. When call audio ends, Tını restores the previous layout. Explicit routes and mute choices stay in place. A saved call layout replaces automatic ducking during that call.
+Open the gear to switch between Sound, Devices, Appearance and General. Click anywhere on a switch row. Press Esc or choose **Back to mixer** to return. Existing preferences are kept.
+
+<p align="center"><img src="docs/settings-dark.png" width="640" alt="Sound settings and call profiles"></p>
+
+- **Settings → Devices** remembers app volume and effects by output. Assign a saved layout to a device or a call. When call audio ends, Tını restores the previous layout. Explicit routes and mute choices stay in place. A saved call layout replaces automatic ducking during that call.
 - **Appearance** adds an optional 28-band spectrum while the panel is open and a compact layout. In the floating EQ window, A bypasses the current EQ and B restores it.
 - **Level loud apps** slowly attenuates loud media using stereo RMS. It never raises a quiet input. Call apps are exempt.
 - The AirPods Pro 3 balanced preset is a listening suggestion. It has no laboratory calibration.
 - Scroll horizontally with two fingers over the expanded notch to adjust Spotify. With artwork enabled, the cover adds a subtle color tint.
-- **Settings → Tını 0.9.5** offers signed updates via Sparkle. Automatic checks and downloads are off by default. Locally signed builds should be rebuilt with the same identity to preserve audio access.
+- **Settings → General → Updates** offers signed updates via Sparkle. Automatic checks and downloads are off by default. Locally signed builds should be rebuilt with the same identity to preserve audio access.
 - After an audio permission error, automatic capture attempts stop across apps and meters. Grant access in System Settings and choose **Retry**. Running a second copy does not start a second mixer.
 
 ## 0.9.0
@@ -69,7 +73,7 @@ To run the offline tests and build a preview without stopping the installed app,
 
 ```bash
 Tests/run.sh
-TINI_OUTPUT="$HOME/Library/Developer/Tini/0.9.5/Tini.app" ./build.sh
+TINI_OUTPUT="$HOME/Library/Developer/Tini/0.9.6/Tini.app" ./build.sh
 ```
 
 Optional integration tests run separately from the offline suite.
@@ -105,14 +109,18 @@ Tını processes audio locally and never records it. When cover downloads are en
 
 <p align="center"><img src="docs/system-eq-light.png" width="420" alt="Sistem EQ"></p>
 
-### 0.9.5
+### 0.9.6 ayarları
 
-- **Ayarlar → Cihazlar ve profiller** bölümünde her çıkış için uygulama seslerini ve efektlerini hatırlatabilir, bir cihaza veya görüşmelere kayıtlı bir profil atayabilirsin. Görüşme bitince önceki düzen geri gelir. Elle seçtiğin çıkışlar ve sessize aldığın uygulamalar korunur.
+Dişli simgesinden Ses, Cihazlar, Görünüm ve Genel bölümlerine geçebilirsin. Açıp kapatmak için satıra tıkla. Esc veya **Miksere dön** ile geri gel. Eski tercihlerin korunur.
+
+<p align="center"><img src="docs/settings-tr.png" width="640" alt="Ses ayarları ve görüşme profili"></p>
+
+- **Ayarlar → Cihazlar** bölümünde her çıkış için uygulama seslerini ve efektlerini hatırlatabilir, bir cihaza veya görüşmelere kayıtlı bir profil atayabilirsin. Görüşme bitince önceki düzen geri gelir. Elle seçtiğin çıkışlar ve sessize aldığın uygulamalar korunur.
 - **Görünüm** menüsünden kompakt görünümü ve 28 bantlı canlı spektrumu açabilirsin. Yüzen EQ penceresinde A ile EQ’yu devreden çıkarıp B ile yeniden etkinleştirebilirsin.
-- **Yüksek uygulama seslerini dengele** yüksek sesli medyayı kademeli olarak kısar. Sessiz içerikleri yükseltmez. Görüşme uygulamaları kapsam dışındadır.
+- **Sesleri dengele** yüksek sesli medyayı kademeli olarak kısar. Sessiz içerikleri yükseltmez. Görüşme uygulamaları kapsam dışındadır.
 - AirPods Pro 3 için dengeli dinleme ayarı eklendi. Bu ayar kişisel zevke göre düzenlenebilir, laboratuvar ölçümüne dayanmaz.
 - Spotify sesini değiştirmek için açık çentiğin üzerinde iki parmağınla yatay kaydır. Kapakları açtığında çentiğin rengi albüm kapağına uyum sağlar.
-- **Ayarlar → Tını 0.9.5** menüsünden güncellemeleri kontrol edebilirsin. Sparkle imzalı güncelleme listesini ve paketi doğrular. Otomatik kontrol ve indirme başlangıçta kapalıdır. Yerel derlemede ses iznini korumak için aynı imza kimliğini kullan.
+- **Ayarlar → Genel → Güncellemeler** menüsünden güncellemeleri kontrol edebilirsin. Sparkle imzalı güncelleme listesini ve paketi doğrular. Otomatik kontrol ve indirme başlangıçta kapalıdır. Yerel derlemede ses iznini korumak için aynı imza kimliğini kullan.
 - Ses yakalama izni reddedildiğinde otomatik denemeler durur. Sistem Ayarları’nda izin verdikten sonra **Tekrar dene** düğmesine bas. İkinci bir kopya açıldığında yeni bir mikser başlatılmaz.
 
 ### 0.9.0
@@ -131,13 +139,13 @@ Tını processes audio locally and never records it. When cover downloads are en
   - **10 Bantlı Ekolayzır**: `32 Hz – 16 kHz` (±12 dB), **Preamp** (±12 dB), bypass anahtarı, hazır ayarlar, **Kulaklık Profilleri (AutoEQ)** (AirPods Pro 2, AirPods Max, AirPods 3, Sony WH-1000XM5/XM4, Bose QC Ultra, Sennheiser HD 650, MacBook Pro), özel eğri kaydetme (`+ Kaydet`), tıklayıp yazılabilir dB değerleri, sağ tık Q seçimi, gerçek tepki eğrisi ve her zaman üstte tutulabilen yüzen `NSPanel` penceresi. Eski 5 bantlı kayıtlar otomatik taşınır.
   - **macOS Audio Unit (AU) Eklentileri**: sistemdeki yerleşik Apple ve 3. parti efekt AU'larını zincire ekleme ve yüzen parametre penceresinden canlı ayarlama.
   - **Sol–Sağ Denge (L/R Balance)** ve **Süreli Sessize Alma (`5 dk / 15 dk / 30 dk / 1 sa`)**.
-- **Hızlı Profiller (alt çubuk)**: `Odak`, `Toplantı`, `Film / Müzik`, `Varsayılan` ve mevcut düzeni isimlendirip kaydetme/uygulama/silme; sol altta `Favori ekle`.
-- **Ayarlar menüsü (`⚙`)**:
+- **Hızlı Profiller (üst çubuk)**: `Odak`, `Toplantı`, `Film / Müzik`, `Varsayılan` ve mevcut düzeni isimlendirip kaydetme/uygulama/silme. Favori eklemek için Ayarlar → Genel bölümünü aç.
+- **Ayarlar paneli (`⚙`)**:
   - **Açılışta başlat** (`SMAppService.mainApp`)
-  - **Görüşmede otomatik kıs (Ducking)**: FaceTime/Zoom/Teams/Discord/Slack ses çalarken diğer uygulamaları otomatik %25'e kısar, bitince geri açar.
-  - **AirPods telefonda kalsın / Mac'te kalsın** (biri seçilir; ilk açılışta Bluetooth izni ister): "telefonda" açıkken AirPods'un Mac'e her bağlanışı hemen kapatılır; "Mac'te" açıkken telefon AirPods'u çekerse Tını 1, 3 ve 6. saniyede geri bağlar, kutuya konunca 3 denemede vazgeçer.
+  - **Görüşmede sesi kıs**: FaceTime/Zoom/Teams/Discord/Slack ses çalarken diğer uygulamaları otomatik %25'e kısar, bitince geri açar.
+  - **AirPods · Otomatik / Mac / iPhone** (biri seçilir; ilk açılışta Bluetooth izni ister): iPhone seçiliyken AirPods'un Mac'e her bağlanışı hemen kapatılır; Mac seçiliyken telefon AirPods'u çekerse Tını 1, 3 ve 6. saniyede geri bağlar, kutuya konunca 3 denemede vazgeçer.
   - **Global klavye kısayolları** (Erişilebilirlik izni gerektirmez): `⌃⌥T` paneli aç/kapat, `⌃⌥M` ön plandaki uygulamayı sustur, `⌃⌥↑ / ⌃⌥↓` ön plandaki uygulamanın sesini %10 artır/azalt.
-  - **Çentikte Spotify şarkısını göster** (varsayılan açık): isteğe bağlı kapak ve "şarkı · sanatçı" satırı MacBook çentiğinin yanında durur, uzun adlar kayar (çentiksiz ekranda üst ortada ince hap); üstüne gelince açılır, önceki / çal-duraklat / sonraki düğmeleri çıkar. Spotify kapalı ya da duraklatılmışsa gizlenir. Parça bilgisi yerel Spotify bildirimlerinden ve arka planda AppleScript ile alınır. macOS Otomasyon izni isteyebilir.
+  - **Çentikte Spotify** (varsayılan açık): isteğe bağlı kapak ve "şarkı · sanatçı" satırı MacBook çentiğinin yanında durur, uzun adlar kayar (çentiksiz ekranda üst ortada ince hap); üstüne gelince açılır, önceki / çal-duraklat / sonraki düğmeleri çıkar. Spotify kapalı ya da duraklatılmışsa gizlenir. Parça bilgisi yerel Spotify bildirimlerinden ve arka planda AppleScript ile alınır. macOS Otomasyon izni isteyebilir.
 - Yerel AppKit `NSMenu` açılır menüleri, `NSVisualEffectView` (`.popover`) malzeme arka planı, tek vurgu rengi (Tını çivit-mor), açık ve koyu tema.
 
 ### Nasıl çalışır
@@ -156,13 +164,13 @@ TINI_SIGN_IDENTITY="Apple Development: Adın (TAKIM)" ./build.sh
 
 ### Test & Ekran Görüntüleri
 
-`Tests/run.sh` cihaz açmadan ve ses çalmadan üretim kodunu test eder. Uygulama kurmadan ayrı bir test derlemesi için `TINI_OUTPUT="$HOME/Library/Developer/Tini/0.9.5/Tini.app" ./build.sh` çalıştır. Derleme dizinini iCloud Drive dışında tut. Gerekirse `TINI_SDK` ile macOS SDK yolunu belirt.
+`Tests/run.sh` cihaz açmadan ve ses çalmadan üretim kodunu test eder. Uygulama kurmadan ayrı bir test derlemesi için `TINI_OUTPUT="$HOME/Library/Developer/Tini/0.9.6/Tini.app" ./build.sh` çalıştır. Derleme dizinini iCloud Drive dışında tut. Gerekirse `TINI_SDK` ile macOS SDK yolunu belirt.
 ```bash
 # Canlı cihaz testi için ton.wav = 30 sn+ süren saf 440 Hz sinüs (beklenen EQ değerleri buna göre)
-afplay -v 0.15 ton.wav & P=$!; sleep 1.5; rm -f /tmp/tini-st.txt; open -n -W "$HOME/Library/Developer/Tini/0.9.5/Tini.app" --args --selftest $P /tmp/tini-st.txt; kill $P; cat /tmp/tini-st.txt
+afplay -v 0.15 ton.wav & P=$!; sleep 1.5; rm -f /tmp/tini-st.txt; open -n -W "$HOME/Library/Developer/Tini/0.9.6/Tini.app" --args --selftest $P /tmp/tini-st.txt; kill $P; cat /tmp/tini-st.txt
 
-# Örnek verilerle panel, EQ ve çentik önizlemeleri (dil başına 25 PNG)
-"$HOME/Library/Developer/Tini/0.9.5/Tini.app/Contents/MacOS/Tini" --snapshot "$PWD/shots/tr" --lang tr
+# Örnek verilerle panel, EQ ve çentik önizlemeleri (dil başına 33 PNG)
+"$HOME/Library/Developer/Tini/0.9.6/Tini.app/Contents/MacOS/Tini" --snapshot "$PWD/shots/tr" --lang tr
 ```
 
 İkon: `icon/tini-logo.png`.
