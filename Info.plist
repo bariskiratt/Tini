@@ -9,8 +9,8 @@
 	<key>CFBundleDisplayName</key><string>Tını</string>
 	<key>CFBundleExecutable</key><string>Tini</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
-	<key>CFBundleShortVersionString</key><string>0.9.6</string>
-	<key>CFBundleVersion</key><string>11</string>
+	<key>CFBundleShortVersionString</key><string>0.9.7</string>
+	<key>CFBundleVersion</key><string>12</string>
 	<key>LSMinimumSystemVersion</key><string>14.2</string>
 	<key>CFBundleIconFile</key><string>Tini</string>
 	<key>LSUIElement</key><true/>

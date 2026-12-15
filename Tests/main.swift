@@ -313,5 +313,33 @@ MainActor.assumeIsolated {
     check(m.spotifyScroll(0.04) == 100 && m.spotifyScroll(-0.04) == 96, "notch gesture cannot enter boost")
     check(EQ.headphonePresets.contains { $0.name.hasPrefix("AirPods Pro 3") && $0.gains.count == EQ.bands }, "AirPods Pro 3 listening preset")
 }
+MainActor.assumeIsolated {
+    let player = NowPlaying()
+    player.title = "Hi"
+    player.artist = "Sia"
+    let short = player.trackLine
+    check(short.scrolls && short.width < TrackLine.cap, "short song and artist still scroll together")
+    check(short.text.string == "Hi     •     Sia" && short.distance > short.viewport,
+          "one title and artist line with space before the next copy")
+    player.title = "Leave The Door Open"
+    player.artist = "Bruno Mars, Anderson .Paak"
+    let long = player.trackLine
+    check(long.viewport == 132 && long.width > long.viewport && long.scrolls, "bounded long track")
+    check(long.duration > 9 && long.duration < 11 && TrackLine.hold == 1.65, "title hold and scrolling speed")
+    player.artist = ""
+    check(!player.trackLine.scrolls && !player.trackLine.text.string.contains("•"), "no dangling separator")
+    player.title = String(repeating: "Müzik 🎵 ", count: 8)
+    check(player.trackLine.scrolls, "long unpaired Unicode title scrolls")
+    let g = NotchGeometry(notchW:185, notchH:32, hasNotch:true)
+    let c = g.bounds(expanded:false,textWidth:long.viewport)
+    let o = g.bounds(expanded:true,textWidth:long.viewport)
+    check(c.width == 407 && c.height == 32 && c.minX >= 7 && c.maxX < g.open.width, "closed island fits 14 inch display")
+    check(c.maxX - (g.open.width + g.centre)/2 == 42 && g.art == 22, "right wing and cover respect camera cutout")
+    check(o.width == 414 && o.height == 121 && o.midX == g.open.width/2, "expanded controls centred")
+    let flat = NotchGeometry(notchW:0, notchH:24, hasNotch:false)
+    check(flat.bounds(expanded:false,textWidth:short.viewport).midX == flat.open.width/2, "external display centred")
+    check(NowPlaying.readableTint(.black).brightnessComponent > 0.9, "dark cover keeps bars visible")
+    check(NowPlaying.readableTint(.red) != NowPlaying.readableTint(.blue), "different covers produce different tints")
+}
 print(checks, "checks,", failures, "failures")
 exit(failures == 0 ? 0 : 1)

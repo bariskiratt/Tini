@@ -9,7 +9,7 @@ for lang in tr en; do
     "$app/Contents/MacOS/Tini" --snapshot "$dir/$lang" --lang "$lang" 2>"$dir/$lang.log" || { cat "$dir/$lang.log"; exit 1; }
     if grep -F 'untranslated keys:' "$dir/$lang.log"; then exit 1; fi
     files=("$dir/$lang"/*.png(N))
-    [[ ${#files} == 33 ]] || { echo "$lang: expected 33 snapshots"; exit 1; }
+    [[ ${#files} == 36 ]] || { echo "$lang: expected 36 snapshots"; exit 1; }
     for file in "${files[@]}"; do
         [[ -s "$file" && -s "$dir/tr/${file:t}" ]] || exit 1
         sips -g pixelWidth -g pixelHeight "$file" | awk '/pixel(Width|Height):/ && $2 > 0 {n++} END {exit n != 2}'
@@ -19,4 +19,4 @@ for lang in tr en; do
     done
 done
 if cmp -s "$dir/tr/panel-dark.png" "$dir/en/panel-dark.png"; then exit 1; fi
-echo 'PASS 66 bilingual snapshots, dimensions, appearance variants and localization'
+echo 'PASS 72 bilingual snapshots, dimensions, appearance variants and localization'

@@ -9,6 +9,10 @@ Set each app's volume (0–200%), send it to a different output, add EQ and effe
 
 <p align="center"><img src="docs/panel-dark.png" width="640" alt="Tını panel, dark mode"></p>
 
+## Spotify in 0.9.7
+
+Track and artist scroll together after a short pause. The artwork sets the color of the five animated bars. Hover for a larger cover, two lines of text and playback controls. Scroll horizontally with two fingers to adjust Spotify volume. Turn album artwork on or off under **Settings → Appearance**.
+
 ## Settings in 0.9.6
 
 Open the gear to switch between Sound, Devices, Appearance and General. Click anywhere on a switch row. Press Esc or choose **Back to mixer** to return. Existing preferences are kept.
@@ -73,7 +77,7 @@ To run the offline tests and build a preview without stopping the installed app,
 
 ```bash
 Tests/run.sh
-TINI_OUTPUT="$HOME/Library/Developer/Tini/0.9.6/Tini.app" ./build.sh
+TINI_OUTPUT="$HOME/Library/Developer/Tini/0.9.7/Tini.app" ./build.sh
 ```
 
 Optional integration tests run separately from the offline suite.
@@ -108,6 +112,10 @@ Tını processes audio locally and never records it. When cover downloads are en
 **Kurulum:** [Releases](https://github.com/bariskiratt/Tini/releases/latest) sayfasından yayımlanmış ZIP dosyasını indir, `Tini.app`'i Uygulamalar klasörüne taşı. Apple onaylı (notarize) olmadığı için ilk açılışta macOS engeller: yukarıdaki `xattr` komutunu çalıştır ya da **Sistem Ayarları → Gizlilik ve Güvenlik → Yine de Aç**'a bas. Ses yakalama iznini ver.
 
 <p align="center"><img src="docs/system-eq-light.png" width="420" alt="Sistem EQ"></p>
+
+### 0.9.7 Spotify oynatıcısı
+
+Şarkı ve sanatçı kısa bir beklemenin ardından birlikte kayar. Beş hareketli çubuk rengini kapaktan alır. Çentiğin üzerine gelince kapak büyür, şarkı ve sanatçı ayrı satırlarda görünür. İki parmakla yatay kaydırarak sesi ayarlayabilirsin. Kapak indirmeyi **Ayarlar → Görünüm → Albüm kapakları** bölümünden yönetebilirsin.
 
 ### 0.9.6 ayarları
 
@@ -164,13 +172,13 @@ TINI_SIGN_IDENTITY="Apple Development: Adın (TAKIM)" ./build.sh
 
 ### Test & Ekran Görüntüleri
 
-`Tests/run.sh` cihaz açmadan ve ses çalmadan üretim kodunu test eder. Uygulama kurmadan ayrı bir test derlemesi için `TINI_OUTPUT="$HOME/Library/Developer/Tini/0.9.6/Tini.app" ./build.sh` çalıştır. Derleme dizinini iCloud Drive dışında tut. Gerekirse `TINI_SDK` ile macOS SDK yolunu belirt.
+`Tests/run.sh` cihaz açmadan ve ses çalmadan üretim kodunu test eder. Uygulama kurmadan ayrı bir test derlemesi için `TINI_OUTPUT="$HOME/Library/Developer/Tini/0.9.7/Tini.app" ./build.sh` çalıştır. Derleme dizinini iCloud Drive dışında tut. Gerekirse `TINI_SDK` ile macOS SDK yolunu belirt.
 ```bash
 # Canlı cihaz testi için ton.wav = 30 sn+ süren saf 440 Hz sinüs (beklenen EQ değerleri buna göre)
-afplay -v 0.15 ton.wav & P=$!; sleep 1.5; rm -f /tmp/tini-st.txt; open -n -W "$HOME/Library/Developer/Tini/0.9.6/Tini.app" --args --selftest $P /tmp/tini-st.txt; kill $P; cat /tmp/tini-st.txt
+afplay -v 0.15 ton.wav & P=$!; sleep 1.5; rm -f /tmp/tini-st.txt; open -n -W "$HOME/Library/Developer/Tini/0.9.7/Tini.app" --args --selftest $P /tmp/tini-st.txt; kill $P; cat /tmp/tini-st.txt
 
-# Örnek verilerle panel, EQ ve çentik önizlemeleri (dil başına 33 PNG)
-"$HOME/Library/Developer/Tini/0.9.6/Tini.app/Contents/MacOS/Tini" --snapshot "$PWD/shots/tr" --lang tr
+# Örnek verilerle panel, EQ ve çentik önizlemeleri (dil başına 36 PNG)
+"$HOME/Library/Developer/Tini/0.9.7/Tini.app/Contents/MacOS/Tini" --snapshot "$PWD/shots/tr" --lang tr
 ```
 
 İkon: `icon/tini-logo.png`.

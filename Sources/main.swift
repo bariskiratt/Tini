@@ -360,8 +360,12 @@ if let i = args.firstIndex(of: "--snapshot"), args.count > i + 1 {
                                 NSColor(srgbRed: 0.25, green: 0.2, blue: 0.5, alpha: 1)])?.draw(in: r, angle: -60)
             return true
         }
-        let geo = NotchGeometry(notchW: 185, notchH: 32, hasNotch: true)
-        for (name, open) in [("notch-closed", false), ("notch-open", true), ("notch-long", false)] {
+        var geo = NotchGeometry(notchW: 185, notchH: 32, hasNotch: true)
+        for (name, open) in [("notch-closed", false), ("notch-open", true), ("notch-long", false),
+                             ("notch-short", false), ("notch-external", false), ("notch-paused", true)] {
+            if name == "notch-short" { np.title = "Hi"; np.artist = "Sia"; np.artwork = nil }
+            if name == "notch-external" { geo = NotchGeometry(notchW: 0, notchH: 24, hasNotch: false) }
+            if name == "notch-paused" { np.playing = false }
             if name == "notch-long" { np.title = "The Adults Are Talking"; np.artist = "The Strokes" }
             let view = ZStack(alignment: .top) {
                 if let img = wallpaper(true) { Image(nsImage: img).resizable().aspectRatio(contentMode: .fill).blur(radius: 2) }

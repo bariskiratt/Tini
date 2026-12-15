@@ -10,13 +10,13 @@ import SwiftUI
 final class NowPlaying: ObservableObject {
     nonisolated static let spotifyID = "com.spotify.client"
 
-    @Published var title = ""
-    @Published var artist = ""
+    @Published var title = "" { didSet { cachedLine = nil } }
+    @Published var artist = "" { didSet { cachedLine = nil } }
     @Published var artwork: NSImage? {
         didSet {
             guard let image = artwork, let data = image.tiffRepresentation,
                   let bitmap = NSBitmapImageRep(data:data), bitmap.pixelsWide > 0, bitmap.pixelsHigh > 0 else {
-                accent = .clear; return
+                accent = Self.fallback; return
             }
             var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
             for x in 0..<6 {
@@ -25,10 +25,26 @@ final class NowPlaying: ObservableObject {
                     red += c.redComponent; green += c.greenComponent; blue += c.blueComponent
                 }
             }
-            accent = Color(red:Double(red/36),green:Double(green/36),blue:Double(blue/36))
+            accent = Self.readableTint(NSColor(srgbRed:red/36,green:green/36,blue:blue/36,alpha:1))
         }
     }
-    @Published var accent: Color = .clear
+    static let fallback = NSColor(srgbRed:0.63, green:0.66, blue:1, alpha:1)
+    @Published private(set) var accent: NSColor = NowPlaying.fallback { didSet { cachedLine = nil } }
+    static func readableTint(_ color: NSColor) -> NSColor {
+        guard let c = color.usingColorSpace(.sRGB) else { return fallback }
+        return NSColor(srgbRed: 1, green:1, blue:1, alpha:1).blended(
+            withFraction: 0.92, of: NSColor(hue:c.hueComponent,
+                saturation:min(0.5,c.saturationComponent*0.88), brightness:1, alpha:1)) ?? fallback
+    }
+    // Pointer tracking asks for the same width on every move.
+    private var cachedLine: TrackLine?
+    var trackLine: TrackLine {
+        if let cachedLine { return cachedLine }
+        let next = TrackLine(title, artist, tint: accent)
+        cachedLine = next
+        return next
+    }
+
     @Published var volumeHint: Int?
     @Published var playing = false
     /// Spotify is running and has a track (playing or paused).
@@ -234,41 +250,61 @@ final class NowPlaying: ObservableObject {
     }
 }
 
-/// Where the panel sits: the notch of the built-in screen, or a thin pill at the top centre of a screen without one.
+/// The label and its separator travel as one attributed line, including for short tracks.
+struct TrackLine {
+    static let hold = 1.65
+    static let speed: CGFloat = 39.5
+    static let gap: CGFloat = 22
+    static let cap: CGFloat = 132
+    static let font = NSFont.systemFont(ofSize: 11.5, weight: .semibold)
+    let text: NSAttributedString
+    let paired: Bool
+    let width: CGFloat
+    var viewport: CGFloat { min(Self.cap, width + (paired ? 10 : 0)) }
+    var distance: CGFloat { width + Self.gap }
+    var duration: Double { Self.hold + Double(distance / Self.speed) }
+    var scrolls: Bool { paired || width > viewport }
+
+    init(_ title: String, _ artist: String, tint: NSColor) {
+        let line = NSMutableAttributedString(string: title, attributes: [.font:Self.font, .foregroundColor:NSColor.white])
+        paired = !title.isEmpty && !artist.isEmpty
+        if paired {
+            line.append(NSAttributedString(string: "     •     ", attributes: [
+                .font:NSFont.systemFont(ofSize:9, weight:.medium), .foregroundColor:tint]))
+        }
+        if !artist.isEmpty {
+            line.append(NSAttributedString(string: artist, attributes: [
+                .font:NSFont.systemFont(ofSize:11.5, weight:.medium), .foregroundColor:NSColor.white.withAlphaComponent(0.82)]))
+        }
+        text = line
+        width = ceil(line.size().width)
+    }
+}
+
+/// Coordinates shared by drawing and pointer tracking. The camera always stays at the panel centre.
 struct NotchGeometry {
     var notchW: CGFloat
     var notchH: CGFloat
     var hasNotch: Bool
-    static let titleFont = NSFont.systemFont(ofSize: 11, weight: .medium)
-    static let labelCap: CGFloat = 100   // "Track · Artist"; longer scrolls
-    static let gap: CGFloat = 6          // artwork ↔ text
-    static let inner: CGFloat = 6        // text / bars ↔ notch
-    static let barsW: CGFloat = 12
-    var pad: CGFloat { hasNotch ? 8 : 6 }
-    var art: CGFloat { hasNotch ? notchH - 14 : 16 }
+    static let gap: CGFloat = 7
+    static let inner: CGFloat = 10
+    static let barsW: CGFloat = 20
+    var pad: CGFloat { hasNotch ? 9 : 7 }
+    var art: CGFloat { hasNotch ? max(14, min(24, notchH - 10)) : 16 }
     var closedH: CGFloat { hasNotch ? notchH : 22 }
     var centre: CGFloat { hasNotch ? notchW : 0 }
-    var maxWing: CGFloat { pad + art + Self.gap + Self.labelCap + Self.inner }
-
-    static func label(_ title: String, _ artist: String) -> String {
-        artist.isEmpty ? title : "\(title) · \(artist)"
-    }
-    static func textW(_ s: String) -> CGFloat {
-        min(ceil((s as NSString).size(withAttributes: [.font: titleFont]).width), labelCap)
-    }
-    /// Closed shape, kept small: artwork and one "Track · Artist" line left of the notch (the app menus rarely reach
-    /// it), only the level bars right of it, so the status icons there stay visible.
-    func wings(title: String, artist: String) -> (l: CGFloat, r: CGFloat) {
-        let t = Self.label(title, artist)
-        return (pad + art + (t.isEmpty ? 0 : Self.gap + Self.textW(t)) + Self.inner, Self.inner + Self.barsW + pad)
-    }
-    func closed(title: String, artist: String) -> CGSize {
-        let w = wings(title: title, artist: artist)
-        return CGSize(width: w.l + centre + w.r, height: closedH)
-    }
-    /// The window is centred on the notch and wide enough for the longest closed shape and the open one.
+    var fullWidth: CGFloat { max(414, centre + 164) }
+    var maxWing: CGFloat { pad + art + Self.gap + TrackLine.cap + Self.inner }
     var open: CGSize {
-        CGSize(width: max(centre + 2 * maxWing, 400), height: notchH + 80)
+        CGSize(width: max(centre + 2 * maxWing, fullWidth) + 16, height: notchH + 89)
+    }
+    func bounds(expanded: Bool, textWidth: CGFloat) -> CGRect {
+        if expanded { return CGRect(x: (open.width - fullWidth)/2, y: 0, width: fullWidth, height: open.height) }
+        let left = pad + art + (textWidth > 0 ? Self.gap + textWidth : 0) + Self.inner
+        let right: CGFloat = hasNotch ? 42 : 28
+        let width = left + centre + right
+        return CGRect(x: hasNotch ? (open.width-centre)/2-left : (open.width-width)/2,
+                      y: 0, width: width, height: closedH)
     }
 
     static func of(_ s: NSScreen) -> NotchGeometry {
@@ -287,66 +323,97 @@ final class NotchUI: ObservableObject {
     init(geo: NotchGeometry, expanded: Bool = false) { self.geo = geo; self.expanded = expanded }
 }
 
+private struct IslandShape: Shape {
+    var radius: CGFloat
+    var animatableData: CGFloat {
+        get { radius }
+        set { radius = newValue }
+    }
+    func path(in rect: CGRect) -> Path {
+        let l: CGFloat = 7, r = rect.width - 7, h = rect.height, c = radius
+        var p = Path()
+        p.move(to: .zero)
+        p.addCurve(to: CGPoint(x:l,y:7), control1:CGPoint(x:5,y:0), control2:CGPoint(x:l,y:2))
+        p.addLine(to: CGPoint(x:l,y:h-c))
+        p.addCurve(to: CGPoint(x:l+c,y:h), control1:CGPoint(x:l,y:h-0.23*c), control2:CGPoint(x:l+0.23*c,y:h))
+        p.addLine(to: CGPoint(x:r-c,y:h))
+        p.addCurve(to: CGPoint(x:r,y:h-c), control1:CGPoint(x:r-0.23*c,y:h), control2:CGPoint(x:r,y:h-0.23*c))
+        p.addLine(to: CGPoint(x:r,y:7))
+        p.addCurve(to: CGPoint(x:r+7,y:0), control1:CGPoint(x:r,y:2), control2:CGPoint(x:r+2,y:0))
+        p.closeSubpath()
+        return p
+    }
+}
+
 struct NotchView: View {
     @ObservedObject var np: NowPlaying
     @ObservedObject var ui: NotchUI
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let g = ui.geo, open = ui.expanded
-        let size = open ? CGSize(width: 400, height: g.open.height) : g.closed(title: np.title, artist: np.artist)
-        let radius: CGFloat = open ? 20 : (g.hasNotch ? 10 : 11)
-        ZStack(alignment: .top) {
-            UnevenRoundedRectangle(bottomLeadingRadius: radius, bottomTrailingRadius: radius, style: .continuous)
-                .fill(LinearGradient(colors:[np.accent.opacity(0.32),.clear],startPoint:.leading,endPoint:.trailing))
-                .background(.black,in:UnevenRoundedRectangle(bottomLeadingRadius:radius,bottomTrailingRadius:radius))
-            if open { expandedContent(g) } else { closedContent(g) }
+        let g = ui.geo, open = ui.expanded, line = np.trackLine
+        let box = g.bounds(expanded: open, textWidth: line.viewport)
+        let tint = Color(nsColor: np.accent)
+        let size: CGFloat = open ? 62 : g.art
+        let y = open ? g.notchH + 38 : g.closedH / 2
+        let x = open ? 19 : g.pad
+        ZStack(alignment: .topLeading) {
+            Color.black
+            HStack(spacing: 0) {
+                LinearGradient(colors: [tint.opacity(0.18), tint.opacity(0.07), .clear],
+                               startPoint: .leading, endPoint: .trailing)
+                Color.clear.frame(width: g.centre)
+                LinearGradient(colors: [.clear, tint.opacity(0.13)], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: open ? (box.width - g.centre)/2 + 7 : (g.hasNotch ? 49 : 35))
+            }
+            Art(image: np.artwork, size: size, radius: open ? 12 : 5)
+                .position(x: 7 + x + size/2, y: y)
+            if open {
+                Text("Spotify").font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(tint).frame(height: g.notchH).offset(x: 27)
+                    .transition(.opacity)
+                expandedContent
+                    .frame(width: g.fullWidth-112, height: 62)
+                    .offset(x: 102, y: g.notchH + 7)
+                    .transition(.opacity)
+            } else {
+                Marquee(line: line)
+                    .frame(width: line.viewport, height: 17)
+                    .offset(x: 7 + g.pad + g.art + NotchGeometry.gap, y: (g.closedH-17)/2)
+                    .accessibilityLabel([np.title,np.artist].filter { !$0.isEmpty }.joined(separator: ", "))
+                    .transition(.opacity)
+            }
+            Bars(playing: np.playing && !reduceMotion, color: np.accent)
+                .frame(width: NotchGeometry.barsW, height: g.hasNotch || open ? 16 : 12)
+                .position(x: 7 + box.width - (open ? 32 : (g.hasNotch ? 21 : 17)),
+                          y: (open ? g.notchH : g.closedH)/2)
+                .accessibilityHidden(true)
         }
-        .frame(width: size.width, height: size.height)
-        .clipped()
-        .offset(x: open ? 0 : { let w = g.wings(title: np.title, artist: np.artist); return (w.r - w.l) / 2 }())
-        .frame(width: g.open.width, height: g.open.height, alignment: .top)
+        .frame(width: box.width + 14, height: box.height)
+        .clipShape(IslandShape(radius: open ? 23 : 11))
+        .position(x: box.midX, y: box.midY)
+        .frame(width: g.open.width, height: g.open.height)
         .environment(\.colorScheme, .dark)
-        .animation(.spring(response: 0.32, dampingFraction: 0.82), value: open)
+        .animation(reduceMotion ? nil : .easeInOut(duration: open ? 0.38 : 0.32), value: open)
     }
 
-    private func closedContent(_ g: NotchGeometry) -> some View {
-        let w = g.wings(title: np.title, artist: np.artist)
-        return HStack(spacing: 0) {
-            HStack(spacing: NotchGeometry.gap) {
-                Art(image: np.artwork, size: g.art, radius: 4)
-                Marquee(title: np.title, artist: np.artist)
-                    .frame(width: NotchGeometry.textW(NotchGeometry.label(np.title, np.artist)), height: 16)
-            }
-            .padding(.leading, g.pad)
-            .frame(width: w.l, alignment: .leading)
-            Color.clear.frame(width: g.centre)
-            Bars(playing: np.playing).frame(width: NotchGeometry.barsW, height: g.hasNotch ? 11 : 9)
-                .padding(.leading, NotchGeometry.inner).padding(.trailing, g.pad)
-                .frame(width: w.r)
-        }
-        .frame(height: g.closedH)
-    }
-
-    private func expandedContent(_ g: NotchGeometry) -> some View {
-        HStack(spacing: 12) {
-            Art(image: np.artwork, size: 56, radius: 9)
+    private var expandedContent: some View {
+        HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(np.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                Text(np.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                    .help(np.title)
                 Text(np.volumeHint.map { "Spotify  " + Lpct($0) } ?? np.artist)
-                    .font(.system(size:11)).foregroundStyle(.white.opacity(0.72))
+                    .font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.74))
+                    .help(np.artist)
             }
-            .lineLimit(1)
-            Spacer(minLength: 8)
-            HStack(spacing: 6) {
-                CtlButton(symbol: "backward.fill", size: 13, help: L("Önceki şarkı")) { np.send(.previous) }
-                CtlButton(symbol: np.playing ? "pause.fill" : "play.fill", size: 20,
-                          help: np.playing ? L("Duraklat") : L("Çal")) { np.send(.playpause) }
-                CtlButton(symbol: "forward.fill", size: 13, help: L("Sonraki şarkı")) { np.send(.next) }
-            }
+            .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 1) {
+                CtlButton(symbol: "backward.fill", help: L("Önceki şarkı")) { np.send(.previous) }
+                CtlButton(symbol: np.playing ? "pause.fill" : "play.fill",
+                          help: np.playing ? L("Duraklat") : L("Çal"), primary: true) { np.send(.playpause) }
+                CtlButton(symbol: "forward.fill", help: L("Sonraki şarkı")) { np.send(.next) }
+            }.fixedSize()
         }
-        .padding(.horizontal, 18)
-        .padding(.top, g.notchH + 4)
-        .transition(.opacity)
     }
 
     struct Art: View {
@@ -354,188 +421,168 @@ struct NotchView: View {
         let size: CGFloat
         let radius: CGFloat
         var body: some View {
+            let mask = RoundedRectangle(cornerRadius: radius, style: .continuous)
             Group {
                 if let image { Image(nsImage: image).resizable().aspectRatio(contentMode: .fill) }
-                else { Color.white.opacity(0.12).overlay(Image(systemName: "music.note").foregroundStyle(.white.opacity(0.5))) }
+                else {
+                    Palette.accentFill.opacity(0.3)
+                        .overlay(Image(systemName: "music.note").font(.system(size:size*0.52)).foregroundStyle(.white))
+                }
             }
             .frame(width: size, height: size)
-            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .clipShape(mask)
+            .overlay(mask.strokeBorder(.white.opacity(0.16),lineWidth:0.5))
         }
     }
 
     struct CtlButton: View {
         let symbol: String
-        let size: CGFloat
         let help: String
+        var primary = false
         let action: () -> Void
         @State private var hover = false
         var body: some View {
             Button(action: action) {
                 Image(systemName: symbol)
-                    .font(.system(size: size))
-                    .foregroundStyle(.white)
-                    .frame(width: 34, height: 34)
-                    .background(Circle().fill(.white.opacity(hover ? 0.14 : 0)))
+                    .font(.system(size: primary ? 15 : 13, weight: .semibold))
+                    .foregroundStyle(primary ? Color.black : .white)
+                    .offset(x: symbol == "play.fill" ? 1 : 0)
+                    .frame(width: 36, height: 36)
+                    .background(Circle().fill(.white.opacity(primary ? (hover ? 1 : 0.96) : (hover ? 0.14 : 0))))
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .help(help)
+            .help(help).accessibilityLabel(help)
             .onHover { hover = $0 }
         }
     }
 
-    /// Three small level bars in the Tını accent. Core Animation runs them in the render server, so they cost the app
-    /// no CPU; paused, they rest low.
     struct Bars: NSViewRepresentable {
         let playing: Bool
+        let color: NSColor
         func makeNSView(context: Context) -> BarsView { BarsView() }
-        func updateNSView(_ v: BarsView, context: Context) { v.playing = playing }
+        func updateNSView(_ v: BarsView, context: Context) { v.set(playing, color: color) }
     }
 }
 
-/// One line of text. Fits: drawn still. Too long for its width: waits 1.5 s, then scrolls left in a loop with faded
-/// edges. Core Animation moves it in the render server, so scrolling costs the app no CPU.
 struct Marquee: NSViewRepresentable {
-    let title: String
-    let artist: String
+    let line: TrackLine
     func makeNSView(context: Context) -> MarqueeView { MarqueeView() }
-    func updateNSView(_ v: MarqueeView, context: Context) { v.set(title, artist) }
+    func updateNSView(_ v: MarqueeView, context: Context) { v.set(line) }
 }
 
 final class MarqueeView: NSView {
-    private let label = CATextLayer()
+    private let belt = CALayer()
+    private let labels = [CATextLayer(), CATextLayer()]
     private let fade = CAGradientLayer()
-    private var title = ""
-    private var artist = ""
-    private var text: String { NotchGeometry.label(title, artist) }
-    private static let gap: CGFloat = 28
-    private static let speed: CGFloat = 28   // pt/s
+    private var line: TrackLine?
+    private var laidOut: CGSize = .zero
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
         layer?.masksToBounds = true
-        label.font = NotchGeometry.titleFont
-        label.fontSize = NotchGeometry.titleFont.pointSize
-        label.contentsScale = 2
-        label.anchorPoint = .zero
-        layer?.addSublayer(label)
+        belt.anchorPoint = .zero
+        layer?.addSublayer(belt)
+        for label in labels { belt.addSublayer(label) }
         fade.startPoint = CGPoint(x: 0, y: 0.5)
         fade.endPoint = CGPoint(x: 1, y: 0.5)
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    func set(_ t: String, _ a: String) {
-        guard t != title || a != artist else { return }
-        title = t; artist = a
-        needsLayout = true
-    }
-
-    /// Track bright, artist dimmed.
-    private func styled(_ font: NSFont) -> NSAttributedString {
-        let out = NSMutableAttributedString(string: title, attributes: [.font: font, .foregroundColor: NSColor.white.withAlphaComponent(0.92)])
-        if !artist.isEmpty {
-            out.append(NSAttributedString(string: " · \(artist)",
-                                          attributes: [.font: font, .foregroundColor: NSColor.white.withAlphaComponent(0.5)]))
-        }
-        return out
+    func set(_ next: TrackLine) {
+        guard line?.text.isEqual(to: next.text) != true else { return }
+        let changed = line?.text.string != next.text.string
+        line = next
+        for label in labels { label.string = next.text }
+        // An artwork download can change the separator tint mid-song. Keep the current scroll position.
+        if changed { laidOut = .zero; needsLayout = true }
     }
 
     override func layout() {
         super.layout()
-        window.map { label.contentsScale = $0.backingScaleFactor }
-        let font = NotchGeometry.titleFont
-        let w = ceil((text as NSString).size(withAttributes: [.font: font]).width)
-        let lineH = ceil(font.ascender - font.descender)
-        let scroll = w > bounds.width + 1
-        label.removeAllAnimations()
-        let one = styled(font)
-        if scroll {
-            let two = NSMutableAttributedString(attributedString: one)
-            two.append(NSAttributedString(string: String(repeating: " ", count: 6), attributes: [.font: font]))
-            two.append(one)
-            label.string = two
-        } else {
-            label.string = one
+        guard let line, bounds.width > 0, bounds.size != laidOut else { return }
+        laidOut = bounds.size
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        belt.removeAllAnimations()
+        fade.removeAllAnimations()
+        belt.frame = CGRect(x:0,y:0,width:line.distance+line.width+2,height:bounds.height)
+        let h = ceil(line.text.size().height)
+        for (i, label) in labels.enumerated() {
+            label.contentsScale = window?.backingScaleFactor ?? 2
+            label.frame = CGRect(x: CGFloat(i)*line.distance, y: floor((bounds.height-h)/2),
+                                 width: line.width + 2, height: h)
+            label.isHidden = i == 1 && !line.scrolls
         }
-        let fullW = scroll ? 2 * w + Self.gap + 4 : w
-        CATransaction.begin(); CATransaction.setDisableActions(true)
-        label.frame = CGRect(x: 0, y: floor((bounds.height - lineH) / 2), width: fullW, height: lineH)
-        CATransaction.commit()
-        if scroll {
-            // The doubled string's second copy starts at the width of "text + 6 spaces".
-            let shift = ceil(((text + String(repeating: " ", count: 6)) as NSString).size(withAttributes: [.font: font]).width)
-            let travel = Double(shift / Self.speed), hold = 1.5
-            let a = CAKeyframeAnimation(keyPath: "transform.translation.x")
-            a.values = [0, 0, -shift]
-            a.keyTimes = [0, NSNumber(value: hold / (hold + travel)), 1]
-            a.duration = hold + travel
-            a.repeatCount = .infinity
-            label.add(a, forKey: "marquee")
-            fade.frame = bounds
-            let edge = NSNumber(value: Double(min(10 / max(bounds.width, 1), 0.2)))
-            fade.colors = [NSColor.clear.cgColor, NSColor.black.cgColor, NSColor.black.cgColor, NSColor.clear.cgColor]
-            let right = NSNumber(value: 1 - edge.doubleValue)
-            let still: [NSNumber] = [0, 0, right, 1], moving: [NSNumber] = [0, edge, right, 1]
-            fade.locations = still
-            // The left edge fades only while the text moves, so the first letter is crisp while it waits.
-            let f = CAKeyframeAnimation(keyPath: "locations")
-            let h = hold / (hold + travel)
-            f.values = [still, still, moving, moving, still]
-            f.keyTimes = [0, NSNumber(value: h), NSNumber(value: h + 0.03), 0.97, 1]
-            f.duration = a.duration
-            f.repeatCount = .infinity
-            fade.removeAllAnimations()
-            fade.add(f, forKey: "edge")
-            layer?.mask = fade
-        } else {
-            layer?.mask = nil
-        }
+        guard line.scrolls else { layer?.mask = nil; return }
+        let hold = TrackLine.hold/line.duration
+        let a = CAKeyframeAnimation(keyPath:"transform.translation.x")
+        a.values = [0, 0, -line.distance]
+        a.keyTimes = [0,NSNumber(value:hold),1]
+        a.duration = line.duration
+        a.repeatCount = .infinity
+        belt.add(a, forKey:"marquee")
+
+        fade.frame = bounds
+        let edge = Double(min(10/bounds.width,0.2))
+        fade.colors = [NSColor.clear.cgColor,NSColor.black.cgColor,NSColor.black.cgColor,NSColor.clear.cgColor]
+        let right = NSNumber(value:1-edge)
+        let still: [NSNumber] = [0,0,right,1], moving: [NSNumber] = [0,NSNumber(value:edge),right,1]
+        fade.locations = still
+        let f = CAKeyframeAnimation(keyPath:"locations")
+        f.values = [still,still,moving,moving,still]
+        f.keyTimes = [0,NSNumber(value:hold),NSNumber(value:hold+0.03),0.97,1]
+        f.duration = line.duration
+        f.repeatCount = .infinity
+        fade.add(f, forKey:"edge")
+        layer?.mask = fade
     }
 }
 
 final class BarsView: NSView {
-    private var bars: [CALayer] = []
-    var playing = false { didSet { if playing != oldValue { animate() } } }
-
+    private let bars = (0..<5).map { _ in CALayer() }
+    private var playing = false
+    private var tint: NSColor?
     override init(frame: NSRect) {
-        super.init(frame: frame)
+        super.init(frame:frame)
         wantsLayer = true
-        for _ in 0..<3 {
-            let b = CALayer()
-            b.cornerRadius = 1.25
-            layer?.addSublayer(b)
-            bars.append(b)
+        for bar in bars {
+            bar.cornerRadius = 1.25
+            layer?.addSublayer(bar)
         }
     }
     required init?(coder: NSCoder) { fatalError() }
-
     override func layout() {
         super.layout()
-        let h = bounds.height
-        for (i, b) in bars.enumerated() {
-            b.bounds = CGRect(x: 0, y: 0, width: 2.5, height: h)
-            b.position = CGPoint(x: 1.25 + CGFloat(i) * 4.75, y: h / 2)
+        let profile: [CGFloat] = [0.56,0.81,1,0.81,0.56]
+        for (i, bar) in bars.enumerated() {
+            bar.bounds = CGRect(x:0,y:0,width:2.5,height:bounds.height*profile[i])
+            bar.position = CGPoint(x:bounds.midX+CGFloat(i-2)*4.25,y:bounds.midY)
         }
-        animate()
     }
-
-    private func animate() {
-        let color = NSColor(srgbRed: 0x81 / 255, green: 0x8C / 255, blue: 0xF8 / 255, alpha: 1)   // Palette.accent, dark
-        for (i, b) in bars.enumerated() {
-            b.backgroundColor = color.cgColor
-            b.removeAllAnimations()
-            if playing {
-                let a = CABasicAnimation(keyPath: "transform.scale.y")
-                a.fromValue = 0.3; a.toValue = 1.0
-                a.duration = [0.42, 0.31, 0.55][i]
+    func set(_ active: Bool, color: NSColor) {
+        guard active != playing || color != tint else { return }
+        let restart = active != playing || tint == nil
+        playing = active
+        tint = color
+        for (i,bar) in bars.enumerated() {
+            bar.backgroundColor = color.cgColor
+            guard restart else { continue }
+            bar.removeAnimation(forKey:"bounce")
+            bar.transform = CATransform3DMakeScale(1,active ? 1 : 0.28,1)
+            if active {
+                let a = CABasicAnimation(keyPath:"transform.scale.y")
+                a.fromValue = 0.26
+                a.toValue = 1
+                a.duration = [0.35,0.29,0.45,0.31,0.39][i]
                 a.autoreverses = true
                 a.repeatCount = .infinity
-                a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                a.timeOffset = Double(i) * 0.17
-                b.add(a, forKey: "bounce")
+                a.timingFunction = CAMediaTimingFunction(name:.easeInEaseOut)
+                a.timeOffset = Double(i)*0.17
+                bar.add(a,forKey:"bounce")
             }
-            b.transform = playing ? CATransform3DIdentity : CATransform3DMakeScale(1, 0.3, 1)
         }
     }
 }
@@ -632,18 +679,22 @@ final class NotchPlayer {
     private func shapeRect() -> NSRect? {
         guard let p = panel, let ui else { return nil }
         let g = ui.geo
-        if ui.expanded {
-            return NSRect(x: p.frame.midX - 200, y: p.frame.maxY - g.open.height, width: 400, height: g.open.height)
-        }
-        let w = g.wings(title: np.title, artist: np.artist)
-        return NSRect(x: p.frame.midX - g.centre / 2 - w.l, y: p.frame.maxY - g.closedH,
-                      width: w.l + g.centre + w.r, height: g.closedH)
+        let box = g.bounds(expanded: ui.expanded, textWidth: np.trackLine.viewport)
+        return NSRect(x:p.frame.minX+box.minX, y:p.frame.maxY-box.height, width:box.width, height:box.height)
     }
 
     private func track() {
         guard let ui, let p = panel, p.isVisible, let r = shapeRect() else { return }
-        let inside = r.insetBy(dx: -2, dy: -2).contains(NSEvent.mouseLocation)
-        if inside {
+        let pointer = NSEvent.mouseLocation
+        let inside = r.insetBy(dx: -2, dy: -2).contains(pointer)
+        // The left edge slides towards the camera on expansion. Keep the original
+        // hover target alive without intercepting clicks outside the visible player.
+        let closed = ui.geo.bounds(expanded:false, textWidth:np.trackLine.viewport)
+        let original = NSRect(x:p.frame.minX+closed.minX, y:p.frame.maxY-closed.height,
+                              width:closed.width, height:closed.height)
+        let overWing = ui.expanded && original.contains(pointer)
+        if ui.expanded && p.ignoresMouseEvents == inside { p.ignoresMouseEvents = !inside }
+        if inside || overWing {
             collapseWork?.cancel(); collapseWork = nil
             if !ui.expanded { setExpanded(true) }
         } else if ui.expanded, collapseWork == nil {
