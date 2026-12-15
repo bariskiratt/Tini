@@ -1187,7 +1187,12 @@ final class Meters: ObservableObject {
     static func preview(_ levels: [String: Float], system: Float = 0, input: Float = 0, limiting: Set<String> = []) -> Meters {
         let m = Meters(mixer: nil)
         m.levels = levels
-        m.spectrum = (0..<SpectrumProbe.bands).map { i in Float(0.52 + 0.24*sin(Double(i)*1.7) + 0.2*cos(Double(i)*0.35)) }
+        m.spectrum = (0..<SpectrumProbe.bands).map { index -> Float in
+            let x = Double(index)
+            let a: Double = 0.24 * sin(x * 1.7)
+            let b: Double = 0.20 * cos(x * 0.35)
+            return Float(0.52 + a + b)
+        }
         m.limiting = limiting
         m.system = system
         m.input = input

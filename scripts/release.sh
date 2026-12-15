@@ -46,12 +46,14 @@ cat >"$feed" <<XML
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
 <channel>
 <title>Tını</title>
+<sparkle:bundleIdentifier>com.baris.tini</sparkle:bundleIdentifier>
 <item>
 <title>Tını $version</title>
 <pubDate>$(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S +0000')</pubDate>
 <sparkle:version>$number</sparkle:version>
 <sparkle:shortVersionString>$version</sparkle:shortVersionString>
 <sparkle:minimumSystemVersion>14.2</sparkle:minimumSystemVersion>
+<sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
 <enclosure url="https://github.com/bariskiratt/Tini/releases/download/v$version/Tini-$version.zip" length="$(stat -f%z "$zip")" type="application/octet-stream" sparkle:edSignature="$sig"/>
 </item>
 </channel>

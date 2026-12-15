@@ -20,6 +20,7 @@
 	<key>NSMicrophoneUsageDescription</key><string>Tını reads the microphone level for the input meter on the System card. Audio is not recorded.</string>
     <key>SUFeedURL</key><string>https://github.com/bariskiratt/Tini/releases/latest/download/appcast.xml</string>
     <key>SUPublicEDKey</key><string>S3cCD17/qBXjPd8j/FQzdOUdxS4zBqhUcdNGOqEi/hY=</string>
+    <key>SURequireFeedBundleIdentifier</key><true/>
     <key>SURequireSignedFeed</key><true/>
     <key>SUVerifyUpdateBeforeExtraction</key><true/>
     <key>SUEnableAutomaticChecks</key><false/>
