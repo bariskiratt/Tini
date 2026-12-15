@@ -11,7 +11,7 @@ struct TiniApp: App {
         let m = Mixer()
         _mixer = StateObject(wrappedValue: m)
         _meters = StateObject(wrappedValue: Meters(mixer: m))
-        DispatchQueue.main.async { MainActor.assumeIsolated { NotchPlayer.shared.startIfEnabled() } }
+        DispatchQueue.main.async { MainActor.assumeIsolated { Updates.start(); NotchPlayer.shared.mixer = m; NotchPlayer.shared.startIfEnabled() } }
     }
 
     var body: some Scene {
@@ -152,7 +152,12 @@ struct Panel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Col.pad) {
-            SystemCard(header: header)
+            if mixer.compactMode {
+                header.padding(.horizontal,Col.pad).padding(.vertical,2)
+            } else {
+                SystemCard(header: header)
+            }
+            if mixer.spectrumEnabled { SpectrumStrip(values:meters.spectrum) }
             AppsCard()
             if let err = mixer.lastError { errorBanner(err) }
         }
@@ -173,11 +178,12 @@ struct Panel: View {
     /// Tını's own header, the top line of the Sistem card: fold chevron, mark + name, the live output (only while the
     /// Sistem rows are folded: the strip expands into the Çıkış/Giriş/Ses efektleri rows), then profiles and tools.
     private var header: some View {
-        let closed = mixer.collapsed.contains(Fold.system)
+        let closed = mixer.compactMode || mixer.collapsed.contains(Fold.system)
         return HStack(spacing: Col.gap) {
             Button {
                 withAnimation(.easeOut(duration: 0.14)) {
-                    if closed { mixer.collapsed.remove(Fold.system) } else { mixer.collapsed.insert(Fold.system) }
+                    if mixer.compactMode { mixer.setCompact(false); mixer.collapsed.remove(Fold.system) }
+                    else if closed { mixer.collapsed.remove(Fold.system) } else { mixer.collapsed.insert(Fold.system) }
                 }
             } label: {
                 HStack(spacing: Col.gap) {
@@ -197,7 +203,7 @@ struct Panel: View {
             }
             .buttonStyle(.plain)
             .help(closed ? L("Sistem satırlarını aç (Çıkış, Giriş, Ses efektleri)") : L("Sistem satırlarını daralt"))
-            if closed { OutputBadge() }
+            if closed || mixer.compactMode { OutputBadge() }
             if let toast = mixer.statusToast {
                 Text(toast)
                     .font(.system(size: T.small))
@@ -294,6 +300,23 @@ struct SettingsMenuButton: View {
                               checked: mixer.cleanAudio) { mixer.setCleanAudio(!mixer.cleanAudio) },
                         .item(title: L("Seçili çıkış koparsa uygulamayı sustur"), symbol: "headphones",
                               checked: mixer.waitForDevice) { mixer.setWaitForDevice(!mixer.waitForDevice) },
+                        .item(title:L("Yüksek uygulama seslerini dengele"),symbol:"waveform.badge.minus",checked:mixer.leveling) {
+                            mixer.setLeveling(!mixer.leveling)
+                        },
+                        .submenu(title:L("Cihazlar ve profiller"),items:[
+                            .item(title:L("Ses ve efektleri cihaza göre hatırla"),symbol:"speaker.wave.2",checked:mixer.memory.enabled) {
+                                mixer.rememberDevices(!mixer.memory.enabled)
+                            },
+                            mixer.automationMenu(calls:false),mixer.automationMenu(calls:true)
+                        ]),
+                        .submenu(title:L("Görünüm"),items:[
+                            .item(title:L("Frekans spektrumu"),symbol:"waveform",checked:mixer.spectrumEnabled) {
+                                mixer.setSpectrum(!mixer.spectrumEnabled)
+                            },
+                            .item(title:L("Kompakt görünüm"),symbol:"rectangle.compress.vertical",checked:mixer.compactMode) {
+                                mixer.setCompact(!mixer.compactMode)
+                            }
+                        ]),
                         .item(title: L("Görüşmede otomatik kıs (Ducking)"), symbol: "phone.down.waves.left.and.right",
                               checked: mixer.duckingEnabled) {
                             mixer.setDucking(!mixer.duckingEnabled)
@@ -325,6 +348,7 @@ struct SettingsMenuButton: View {
                             .item(title: "English", checked: Loc.shared.lang == .en) { Loc.shared.lang = .en },
                         ]),
                         .divider,
+                        Updates.menu(),
                         .item(title: L("Tüm ayarları sıfırla"), symbol: "arrow.counterclockwise",
                               disabled: mixer.settings.isEmpty && !mixer.currentSystemEQ.eqShaped) {
                             mixer.resetAll()
@@ -1798,12 +1822,25 @@ struct EQWindowView: View {
 
                 Spacer(minLength: 8)
 
-                CompactSwitch(on: eqActive,
+                if eqShaped {
+                    Button { mixer.toggleEQComparison(appID) } label: {
+                        HStack(spacing:0) {
+                            ForEach(["A","B"],id:\.self) { label in
+                                let selected = (label == "B") == eqActive
+                                Text(label).font(.system(size:10,weight:.semibold))
+                                    .foregroundStyle(selected ? Color.white : Color.secondary)
+                                    .frame(width:21,height:18)
+                                    .background(RoundedRectangle(cornerRadius:4).fill(selected ? Palette.accentFill : .clear))
+                            }
+                        }.padding(2).background(RoundedRectangle(cornerRadius:6).fill(Palette.controlFill))
+                    }
+                    .buttonStyle(.plain).help(L("A düz ses, B ayarlı EQ. Karşılaştırmak için tıkla."))
+                } else {
+                    CompactSwitch(on: eqActive,
                               help: !eqShaped ? L("Düz (Kapalı): bir bant kaydır veya hazır ayar seç")
                                   : eqActive ? L("EQ açık. Tıkla: kapat") : L("EQ kapalı. Tıkla: aç")) {
-                    guard eqShaped else { return }
-                    if isSystem { mixer.updateSystemEQ { $0.eqOff = $0.eqOn ? true : nil } }
-                    else { mixer.update(appID) { $0.eqOff = $0.eqOn ? true : nil } }
+                        mixer.toggleEQComparison(appID)
+                    }
                 }
 
                 if let onClose {
@@ -2179,7 +2216,7 @@ struct EQPresetPopup: View {
                     }
                 }
                 list.append(.divider)
-                list.append(.submenu(title: L("Kulaklık Profilleri (AutoEQ)"), items: EQ.headphonePresets.map { p in
+                list.append(.submenu(title: L("Kulaklık profilleri"), items: EQ.headphonePresets.map { p in
                     .item(title: L(p.name), symbol: "headphones", checked: p.name == current) {
                         mixer.applyPreset(p, to: appID)
                     }
@@ -2378,6 +2415,8 @@ struct PercentText: View {
 }
 
 struct LevelSlider: View {
+    @GestureState private var dragging = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     static let knobR: CGFloat = 7
     /// x of the %100 tick inside a slider of `width` (the knob radius is inset on both ends).
     static func unityX(width: CGFloat, maxValue: Double) -> CGFloat {
@@ -2430,11 +2469,15 @@ struct LevelSlider: View {
                     .overlay(Circle().strokeBorder(Color.black.opacity(0.20), lineWidth: 0.5))
                     .frame(width: 2 * r, height: 2 * r)
                     .shadow(color: .black.opacity(0.22), radius: 1.5, y: 0.75)
+                    .scaleEffect(dragging && !reduceMotion ? 1.12 : 1)
                     .position(x: x, y: mid)
             }
+            .animation(dragging || reduceMotion ? nil : .easeOut(duration:0.14), value:value)
             .frame(width: geo.size.width, height: h)
             .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { g in
+            .gesture(DragGesture(minimumDistance: 0)
+                .updating($dragging) { _,state,_ in state = true }
+                .onChanged { g in
                 let f = Double((g.location.x - r) / usable)
                 onChange(min(max(f, 0), 1) * maxValue)
             })

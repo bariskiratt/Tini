@@ -28,9 +28,26 @@ mkdir -p "$NEW/Contents/MacOS" "$NEW/Contents/Resources"
 cp -X "$SRC/Info.plist" "$NEW/Contents/Info.plist"
 cp -X "$SRC/icon/Tini.icns" "$NEW/Contents/Resources/Tini.icns"
 for d in "$SRC"/*.lproj; do [[ -d "$d" ]] && cp -RX "$d" "$NEW/Contents/Resources/"; done
-xcrun swiftc "${SDK_ARGS[@]}" -import-objc-header "$SRC/Sources/Atomic.h" -O -swift-version 5 -target arm64-apple-macos14.2 \
+SPARKLE_ARGS=()
+if [[ "${TINI_OFFLINE_BUILD:-0}" != 1 ]]; then
+    SPARKLE=$("$SRC/scripts/sparkle.sh")
+    mkdir -p "$NEW/Contents/Frameworks"
+    ditto "$SPARKLE/Sparkle.framework" "$NEW/Contents/Frameworks/Sparkle.framework"
+    cp "$SPARKLE/LICENSE" "$NEW/Contents/Resources/Sparkle-LICENSE.txt"
+    SPARKLE_ARGS=(-F "$SPARKLE" -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks)
+fi
+xcrun swiftc "${SPARKLE_ARGS[@]}" "${SDK_ARGS[@]}" -import-objc-header "$SRC/Sources/Atomic.h" -O -swift-version 5 -target arm64-apple-macos14.2 \
   "$SRC"/Sources/*.swift -o "$NEW/Contents/MacOS/Tini"
-codesign --force --sign "$IDENTITY" --timestamp=none "$NEW"
+SIGN=(--force --sign "$IDENTITY" --timestamp=none)
+if [[ "${TINI_DISTRIBUTION:-0}" == 1 ]]; then
+    [[ "$IDENTITY" == "Developer ID Application: "* ]] || { echo 'Developer ID Application required' >&2; exit 1; }
+    SIGN=(--force --sign "$IDENTITY" --timestamp --options runtime)
+    FRAME="$NEW/Contents/Frameworks/Sparkle.framework"
+    for inner in "$FRAME/Versions/B"/XPCServices/*.xpc "$FRAME/Versions/B/Autoupdate" "$FRAME/Versions/B/Updater.app" "$FRAME"; do
+        codesign "${SIGN[@]}" "$inner"
+    done
+fi
+codesign "${SIGN[@]}" "$NEW"
 codesign --verify --deep --strict "$NEW"
 if [[ -z "${TINI_OUTPUT:-}" && -n "$OLD" ]]; then
     REQUIREMENT=$(codesign -dr - "$APP" 2>&1 | sed -n 's/^designated => //p')

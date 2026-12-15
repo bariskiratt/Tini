@@ -12,7 +12,24 @@ final class NowPlaying: ObservableObject {
 
     @Published var title = ""
     @Published var artist = ""
-    @Published var artwork: NSImage?
+    @Published var artwork: NSImage? {
+        didSet {
+            guard let image = artwork, let data = image.tiffRepresentation,
+                  let bitmap = NSBitmapImageRep(data:data), bitmap.pixelsWide > 0, bitmap.pixelsHigh > 0 else {
+                accent = .clear; return
+            }
+            var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
+            for x in 0..<6 {
+                for y in 0..<6 {
+                    guard let c = bitmap.colorAt(x:x*bitmap.pixelsWide/6,y:y*bitmap.pixelsHigh/6)?.usingColorSpace(.sRGB) else { continue }
+                    red += c.redComponent; green += c.greenComponent; blue += c.blueComponent
+                }
+            }
+            accent = Color(red:Double(red/36),green:Double(green/36),blue:Double(blue/36))
+        }
+    }
+    @Published var accent: Color = .clear
+    @Published var volumeHint: Int?
     @Published var playing = false
     /// Spotify is running and has a track (playing or paused).
     @Published var hasTrack = false
@@ -280,7 +297,8 @@ struct NotchView: View {
         let radius: CGFloat = open ? 20 : (g.hasNotch ? 10 : 11)
         ZStack(alignment: .top) {
             UnevenRoundedRectangle(bottomLeadingRadius: radius, bottomTrailingRadius: radius, style: .continuous)
-                .fill(.black)
+                .fill(LinearGradient(colors:[np.accent.opacity(0.32),.clear],startPoint:.leading,endPoint:.trailing))
+                .background(.black,in:UnevenRoundedRectangle(bottomLeadingRadius:radius,bottomTrailingRadius:radius))
             if open { expandedContent(g) } else { closedContent(g) }
         }
         .frame(width: size.width, height: size.height)
@@ -314,7 +332,8 @@ struct NotchView: View {
             Art(image: np.artwork, size: 56, radius: 9)
             VStack(alignment: .leading, spacing: 3) {
                 Text(np.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
-                Text(np.artist).font(.system(size: 11)).foregroundStyle(.white.opacity(0.62))
+                Text(np.volumeHint.map { "Spotify  " + Lpct($0) } ?? np.artist)
+                    .font(.system(size:11)).foregroundStyle(.white.opacity(0.72))
             }
             .lineLimit(1)
             Spacer(minLength: 8)
@@ -528,6 +547,8 @@ final class NotchPlayer {
     static let defaultsKey = "tini.notchPlayer"
 
     let np = NowPlaying()
+    weak var mixer: Mixer?
+    private var hintWork: DispatchWorkItem?
     private var panel: NSPanel?
     private var ui: NotchUI?
     private var monitors: [Any] = []
@@ -564,6 +585,22 @@ final class NotchPlayer {
         let onMove: (NSEvent) -> Void = { [weak self] _ in MainActor.assumeIsolated { self?.track() } }
         if let m = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved, handler: onMove) { monitors.append(m) }
         if let m = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved, handler: { onMove($0); return $0 }) { monitors.append(m) }
+        if let scroll = NSEvent.addLocalMonitorForEvents(matching:.scrollWheel,handler:{ [weak self] event in
+            let consumed: Bool = MainActor.assumeIsolated {
+                guard let self, let mixer = self.mixer, self.ui?.expanded == true,
+                      event.window === self.panel, event.hasPreciseScrollingDeltas,
+                      event.momentumPhase.isEmpty, abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY),
+                      self.shapeRect()?.contains(NSEvent.mouseLocation) == true else { return false }
+                let dx = event.scrollingDeltaX * (event.isDirectionInvertedFromDevice ? 1 : -1)
+                self.np.volumeHint = mixer.spotifyScroll(max(-0.04,min(0.04,dx/450)))
+                self.hintWork?.cancel()
+                let hide = DispatchWorkItem { [weak self] in self?.np.volumeHint = nil }
+                self.hintWork = hide
+                DispatchQueue.main.asyncAfter(deadline:.now()+1,execute:hide)
+                return true
+            }
+            return consumed ? nil : event
+        }) { monitors.append(scroll) }
         subs = [np.$hasTrack.sink { [weak self] _ in DispatchQueue.main.async { MainActor.assumeIsolated { self?.updateVisibility() } } },
                 np.$playing.sink { [weak self] _ in DispatchQueue.main.async { MainActor.assumeIsolated { self?.updateVisibility() } } }]
         np.start()

@@ -9,8 +9,8 @@
 	<key>CFBundleDisplayName</key><string>Tını</string>
 	<key>CFBundleExecutable</key><string>Tini</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
-	<key>CFBundleShortVersionString</key><string>0.9.0</string>
-	<key>CFBundleVersion</key><string>9</string>
+	<key>CFBundleShortVersionString</key><string>0.9.5</string>
+	<key>CFBundleVersion</key><string>10</string>
 	<key>LSMinimumSystemVersion</key><string>14.2</string>
 	<key>CFBundleIconFile</key><string>Tini</string>
 	<key>LSUIElement</key><true/>
@@ -18,5 +18,12 @@
 	<key>NSAppleEventsUsageDescription</key><string>Tını reads the track playing in Spotify and sends play, pause, next and previous, to show it in the notch.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key><string>Tını watches Bluetooth connections to stop AirPods from connecting to this Mac on their own when "Keep AirPods on iPhone" is on.</string>
 	<key>NSMicrophoneUsageDescription</key><string>Tını reads the microphone level for the input meter on the System card. Audio is not recorded.</string>
+    <key>SUFeedURL</key><string>https://github.com/bariskiratt/Tini/releases/latest/download/appcast.xml</string>
+    <key>SUPublicEDKey</key><string>S3cCD17/qBXjPd8j/FQzdOUdxS4zBqhUcdNGOqEi/hY=</string>
+    <key>SURequireSignedFeed</key><true/>
+    <key>SUVerifyUpdateBeforeExtraction</key><true/>
+    <key>SUEnableAutomaticChecks</key><false/>
+    <key>SUAllowsAutomaticUpdates</key><true/>
+    <key>SUAutomaticallyUpdate</key><false/>
 </dict>
 </plist>

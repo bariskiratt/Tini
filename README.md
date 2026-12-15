@@ -9,6 +9,16 @@ Set each app's volume (0–200%), send it to a different output, add EQ and effe
 
 <p align="center"><img src="docs/panel-dark.png" width="640" alt="Tını panel, dark mode"></p>
 
+## 0.9.5
+
+- **Settings → Devices and profiles** remembers app volume and effects by output. Assign a saved layout to a device or a call. When call audio ends, Tını restores the previous layout. Explicit routes and mute choices stay in place. A saved call layout replaces automatic ducking during that call.
+- **Appearance** adds an optional 28-band spectrum while the panel is open and a compact layout. In the floating EQ window, A bypasses the current EQ and B restores it.
+- **Level loud apps** slowly attenuates loud media using stereo RMS. It never raises a quiet input. Call apps are exempt.
+- The AirPods Pro 3 balanced preset is a listening suggestion. It has no laboratory calibration.
+- Scroll horizontally with two fingers over the expanded notch to adjust Spotify. With artwork enabled, the cover adds a subtle color tint.
+- **Settings → Tını 0.9.5** offers signed updates via Sparkle. Automatic checks and downloads are off by default. Locally signed builds should be rebuilt with the same identity to preserve audio access.
+- After an audio permission error, automatic capture attempts stop across apps and meters. Grant access in System Settings and choose **Retry**. Running a second copy does not start a second mixer.
+
 ## 0.9.0
 
 - **Clean audio** in Settings measures the combined EQ response and compensates for boosts. Its linked stereo limiter uses an immediate attack and an 80 ms release. Manual gain and preamp still apply. An orange mark below the volume value indicates limiting. Clean audio is off by default and can make some presets quieter.
@@ -59,7 +69,7 @@ To run the offline tests and build a preview without stopping the installed app,
 
 ```bash
 Tests/run.sh
-TINI_OUTPUT="$HOME/Library/Developer/Tini/0.9.0/Tini.app" ./build.sh
+TINI_OUTPUT="$HOME/Library/Developer/Tini/0.9.5/Tini.app" ./build.sh
 ```
 
 Optional integration tests run separately from the offline suite.
@@ -71,13 +81,15 @@ Optional integration tests run separately from the offline suite.
 A local rebuild reuses the installed signing identity when available. For a first build, set your own identity to keep a consistent signature across versions. Without an identity the build is ad hoc and macOS may ask again for capture permission.
 `TINI_SIGN_IDENTITY="Apple Development: Your Name (TEAMID)" ./build.sh`
 
+The build downloads the [Sparkle](https://sparkle-project.org/) binary pinned in `scripts/sparkle.sh` and checks its SHA-256. Set `TINI_OFFLINE_BUILD=1` to compile without the updater. The release configuration is documented in [RELEASE.md](RELEASE.md).
+
 ## How it works
 
 Tını uses Core Audio **process taps** (macOS 14.2+). Each app's audio goes through a real-time render callback with no locks or allocations: independent 10-band RBJ stages, the Audio Unit, linked compressor, balance, gain and limiter. No kernel extension, no virtual audio driver.
 
 ## Privacy
 
-Tını processes audio locally and never records it. When cover downloads are enabled, Tını requests the current artwork URL from Spotify’s CDN. The microphone permission is only used for the input level meter.
+Tını processes audio locally and never records it. When cover downloads are enabled, Tını requests the current artwork URL from Spotify’s CDN. The microphone permission is only used for the input level meter. Manual or enabled automatic update checks contact GitHub for the signed feed and selected release.
 
 ## License
 
@@ -92,6 +104,16 @@ Tını processes audio locally and never records it. When cover downloads are en
 **Kurulum:** [Releases](https://github.com/bariskiratt/Tini/releases/latest) sayfasından yayımlanmış ZIP dosyasını indir, `Tini.app`'i Uygulamalar klasörüne taşı. Apple onaylı (notarize) olmadığı için ilk açılışta macOS engeller: yukarıdaki `xattr` komutunu çalıştır ya da **Sistem Ayarları → Gizlilik ve Güvenlik → Yine de Aç**'a bas. Ses yakalama iznini ver.
 
 <p align="center"><img src="docs/system-eq-light.png" width="420" alt="Sistem EQ"></p>
+
+### 0.9.5
+
+- **Ayarlar → Cihazlar ve profiller** bölümünde her çıkış için uygulama seslerini ve efektlerini hatırlatabilir, bir cihaza veya görüşmelere kayıtlı bir profil atayabilirsin. Görüşme bitince önceki düzen geri gelir. Elle seçtiğin çıkışlar ve sessize aldığın uygulamalar korunur.
+- **Görünüm** menüsünden kompakt görünümü ve 28 bantlı canlı spektrumu açabilirsin. Yüzen EQ penceresinde A ile EQ’yu devreden çıkarıp B ile yeniden etkinleştirebilirsin.
+- **Yüksek uygulama seslerini dengele** yüksek sesli medyayı kademeli olarak kısar. Sessiz içerikleri yükseltmez. Görüşme uygulamaları kapsam dışındadır.
+- AirPods Pro 3 için dengeli dinleme ayarı eklendi. Bu ayar kişisel zevke göre düzenlenebilir, laboratuvar ölçümüne dayanmaz.
+- Spotify sesini değiştirmek için açık çentiğin üzerinde iki parmağınla yatay kaydır. Kapakları açtığında çentiğin rengi albüm kapağına uyum sağlar.
+- **Ayarlar → Tını 0.9.5** menüsünden güncellemeleri kontrol edebilirsin. Sparkle imzalı güncelleme listesini ve paketi doğrular. Otomatik kontrol ve indirme başlangıçta kapalıdır. Yerel derlemede ses iznini korumak için aynı imza kimliğini kullan.
+- Ses yakalama izni reddedildiğinde otomatik denemeler durur. Sistem Ayarları’nda izin verdikten sonra **Tekrar dene** düğmesine bas. İkinci bir kopya açıldığında yeni bir mikser başlatılmaz.
 
 ### 0.9.0
 
@@ -134,13 +156,13 @@ TINI_SIGN_IDENTITY="Apple Development: Adın (TAKIM)" ./build.sh
 
 ### Test & Ekran Görüntüleri
 
-`Tests/run.sh` cihaz açmadan ve ses çalmadan üretim kodunu test eder. Uygulama kurmadan ayrı bir test derlemesi için `TINI_OUTPUT="$HOME/Library/Developer/Tini/0.9.0/Tini.app" ./build.sh` çalıştır. Derleme dizinini iCloud Drive dışında tut. Gerekirse `TINI_SDK` ile macOS SDK yolunu belirt.
+`Tests/run.sh` cihaz açmadan ve ses çalmadan üretim kodunu test eder. Uygulama kurmadan ayrı bir test derlemesi için `TINI_OUTPUT="$HOME/Library/Developer/Tini/0.9.5/Tini.app" ./build.sh` çalıştır. Derleme dizinini iCloud Drive dışında tut. Gerekirse `TINI_SDK` ile macOS SDK yolunu belirt.
 ```bash
 # Canlı cihaz testi için ton.wav = 30 sn+ süren saf 440 Hz sinüs (beklenen EQ değerleri buna göre)
-afplay -v 0.15 ton.wav & P=$!; sleep 1.5; rm -f /tmp/tini-st.txt; open -n -W "$HOME/Library/Developer/Tini/0.9.0/Tini.app" --args --selftest $P /tmp/tini-st.txt; kill $P; cat /tmp/tini-st.txt
+afplay -v 0.15 ton.wav & P=$!; sleep 1.5; rm -f /tmp/tini-st.txt; open -n -W "$HOME/Library/Developer/Tini/0.9.5/Tini.app" --args --selftest $P /tmp/tini-st.txt; kill $P; cat /tmp/tini-st.txt
 
-# Örnek verilerle panel, EQ ve çentik önizlemeleri (dil başına 23 PNG)
-"$HOME/Library/Developer/Tini/0.9.0/Tini.app/Contents/MacOS/Tini" --snapshot "$PWD/shots/tr" --lang tr
+# Örnek verilerle panel, EQ ve çentik önizlemeleri (dil başına 25 PNG)
+"$HOME/Library/Developer/Tini/0.9.5/Tini.app/Contents/MacOS/Tini" --snapshot "$PWD/shots/tr" --lang tr
 ```
 
 İkon: `icon/tini-logo.png`.

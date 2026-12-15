@@ -42,12 +42,14 @@ struct RenderSettings: Equatable {
     var balance: Float = 0
     var compressor = 0
     var chain = EQChain()
+    var level = false
 }
 
 private struct Block {
     var gain: Float = 1
     var balance: Float = 0
     var comp = 0
+    var level = false
     var clean = false
     var version: UInt32 = 0
     var count = 0
@@ -79,9 +81,13 @@ final class StereoEngine {
     private var envelope: Float = 0, reduction: Float = 1
     private var gain: Float = 1, balance: Float = 0
     private var initialized = false
+    private var power: Float = 0, levelGain: Float = 1
+    private let follow: Float, ease: Float
 
     init(rate: Double) {
         self.rate = Float(rate)
+        follow = 1 - exp(-1 / (self.rate * 0.35))
+        ease = 1 - exp(-1 / (self.rate * 1.2))
         fadeFrames = max(1, Int(rate * 0.012))
         atk = 1 - exp(-1 / (self.rate * 0.008))
         release = 1 - exp(-1 / (self.rate * 0.12))
@@ -121,6 +127,7 @@ final class StereoEngine {
         blocks[i].balance = max(-1, min(1, p.balance))
         blocks[i].comp = max(0, min(3, p.compressor))
         blocks[i].clean = p.chain.clean
+        blocks[i].level = p.level
         blocks[i].version = version
         blocks[i].count = cached.count
         blocks[i].trim = correction
@@ -203,7 +210,16 @@ final class StereoEngine {
                 let g = envelope > threshold ? pow(envelope/threshold, ratio-1)*makeup : makeup
                 x *= g; y *= g
             }
-            x *= gain * (1-max(0,balance)); y *= gain * (1+min(0,balance))
+            // Per-app RMS leveling only attenuates; hand-set faders and ducking remain downstream.
+            if b.level {
+                let energy = 0.5*(x*x+y*y)
+                power += follow*(min(energy,1e6)-power)
+                let target: Float = max(0.25,min(1,0.126/sqrt(max(power,0.000001))))
+                levelGain += (target < levelGain ? follow : ease)*(target-levelGain)
+            } else if levelGain < 0.9999 {
+                power = 0; levelGain += atk*(1-levelGain)
+            } else { power = 0; levelGain = 1 }
+            x *= gain * levelGain * (1-max(0,balance)); y *= gain * levelGain * (1+min(0,balance))
             let m = max(abs(x),abs(y))
             if b.clean {
                 reduction += (1-reduction)*recovery

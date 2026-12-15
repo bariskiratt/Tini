@@ -185,6 +185,8 @@ enum EQ {
 
     /// Acoustic AutoEQ headphone & speaker target-curve compensations (Harman target approximation, 10 bands).
     static let headphonePresets: [Preset] = [
+        // Gentle listening preset, not a lab calibration. Kept separate from AutoEQ profiles.
+        Preset(name: "AirPods Pro 3 · Dengeli", gains: [-1.5,-1,-0.5,0,0,0.5,1,0.5,-0.5,0.5]),
         Preset(name: "AirPods Pro (2. Nesil)",     gains: [-2.0, -1.5, -1.0, 0.0, 0.5, 0.5, 1.5, 1.0, -1.0, 2.0]),
         Preset(name: "AirPods Max",                gains: [-1.5, -1.0, -0.5, 0.0, 0.5, 1.0, 2.5, 2.0, -0.5, 1.5]),
         Preset(name: "AirPods (3. Nesil)",         gains: [4.5, 3.0, 0.5, -1.0, -0.5, 0.5, 1.5, 1.0, 0.5, 2.0]),
@@ -312,6 +314,7 @@ enum Compressor {
 final class AppTap {
     let state = UnsafeMutablePointer<Float>.allocate(capacity: 13)
     private var engine: StereoEngine?
+    private(set) var spectrum: SpectrumProbe?
     private let auScratchL: UnsafeMutablePointer<Float>?
     private let auScratchR: UnsafeMutablePointer<Float>?
     let auProcessor: AUProcessor?
@@ -346,6 +349,7 @@ final class AppTap {
         /// Only permission problems get the "open System Settings" button.
         var isPermission: Bool {
             switch status {
+            case OSStatus(kAudioDevicePermissionsError): return true
             case OSStatus(kAudioHardwareBadObjectError), OSStatus(kAudioHardwareBadDeviceError): return false
             default: return !["aggregate", "ioproc", "start"].contains(step)
             }
@@ -355,8 +359,8 @@ final class AppTap {
     /// `deviceUID == nil` creates a meter-only tap: unmuted, no output, used for level meters of untouched apps.
     /// `global == true` taps the whole system mix (meter only if `deviceUID == nil`, or real System EQ if `deviceUID != nil`).
     init(objects: Set<AudioObjectID>, deviceUID: String?, gain: Float, chain: EQChain = EQChain(),
-         balance: Float = 0, compressor: Int = 0, auDescriptor: AUDescriptor? = nil, auParams: [UInt32: Float] = [:],
-         global: Bool = false, excluding: [AudioObjectID] = []) throws {
+         balance: Float = 0, compressor: Int = 0, level: Bool = false, auDescriptor: AUDescriptor? = nil, auParams: [UInt32: Float] = [:],
+         global: Bool = false, excluding: [AudioObjectID] = [], spectrum: Bool = false) throws {
         self.objects = objects
         self.deviceUID = deviceUID
         state.initialize(repeating: 0, count: 13)
@@ -400,7 +404,9 @@ final class AppTap {
         if aggRate > 0 { sampleRate = aggRate }
         let dsp = StereoEngine(rate: sampleRate)
         engine = dsp
-        dsp.publish(RenderSettings(gain: gain, balance: balance, compressor: compressor, chain: chain))
+        dsp.publish(RenderSettings(gain: gain, balance: balance, compressor: compressor, chain: chain, level: level))
+        let analyzer = spectrum && meterOnly ? SpectrumProbe() : nil
+        self.spectrum = analyzer
         if !meterOnly, let aud = auDescriptor {
             self.auProcessor = AUProcessor(descriptor: aud, sampleRate: sampleRate, params: auParams)
         } else { self.auProcessor = nil }
@@ -414,7 +420,7 @@ final class AppTap {
         self.auScratchR = scratch()
         let s = state, au = auProcessor, sl = auScratchL, sr = auScratchR
         st = AudioDeviceCreateIOProcIDWithBlock(&procID, aggID, nil) { _, inData, _, outData, _ in
-            AppTap.render(inData, outData, tapChannels, s, dsp, meterOnly, au, sl, sr)
+            AppTap.render(inData, outData, tapChannels, s, dsp, meterOnly, au, sl, sr, analyzer)
         }
         guard st == noErr else { cleanup(); throw Failure(step: "ioproc", status: st) }
         st = AudioDeviceStart(aggID, procID)
@@ -442,7 +448,7 @@ final class AppTap {
                                _ meterOnly: Bool,
                                _ au: AUProcessor?,
                                _ auL: UnsafeMutablePointer<Float>?,
-                               _ auR: UnsafeMutablePointer<Float>?) {
+                               _ auR: UnsafeMutablePointer<Float>?, _ analyzer: SpectrumProbe? = nil) {
         let ins = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: inData))
         let outs = UnsafeMutableAudioBufferListPointer(outData)
         for b in outs { if let d = b.mData { memset(d, 0, Int(b.mDataByteSize)) } }
@@ -456,6 +462,17 @@ final class AppTap {
         guard ch > 0 else { return }
 
         if meterOnly {
+            if let analyzer, let left = ins[first].mData?.assumingMemoryBound(to:Float.self) {
+                let stride = max(1,Int(ins[first].mNumberChannels))
+                var frames = Int(ins[first].mDataByteSize)/(4*stride)
+                var right: UnsafePointer<Float>?
+                if stride > 1 { right = UnsafePointer(left+1) }
+                else if first+1 < ins.count, let data = ins[first+1].mData {
+                    frames = min(frames, Int(ins[first+1].mDataByteSize)/4)
+                    right = UnsafePointer(data.assumingMemoryBound(to:Float.self))
+                }
+                analyzer.push(left,frames:frames,stride:stride,right:right)
+            }
             var peak: Float = 0
             for bi in first..<ins.count {
                 guard let d = ins[bi].mData?.assumingMemoryBound(to: Float.self) else { continue }

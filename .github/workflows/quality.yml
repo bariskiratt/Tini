@@ -1,0 +1,21 @@
+name: Tını quality
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check audio, capture permissions and device changes
+        run: Tests/run.sh
+      - name: Verify the offline app build
+        run: |
+          TINI_OFFLINE_BUILD=1 TINI_OUTPUT="$RUNNER_TEMP/Tini.app" ./build.sh
+          codesign --verify --deep --strict "$RUNNER_TEMP/Tini.app"

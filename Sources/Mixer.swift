@@ -236,6 +236,89 @@ final class Mixer: ObservableObject {
     @Published private(set) var activeProfileName: String? = nil
     @Published private(set) var timedMutes: [String: Date] = [:]
     @Published private(set) var cleanAudio = false
+    @Published private(set) var memory = DeviceMemory()
+    @Published private(set) var spectrumEnabled = false
+    @Published private(set) var compactMode = false
+    @Published private(set) var leveling = false
+    private var previousDevice: String?
+    private var beforeCall: [String: AppSetting]?
+    private var inCall = false
+    private var wakeObserver: NSObjectProtocol?
+    private var savesPreferences: Bool { !isPreview && alwaysShowPID == nil }
+
+    func setSpectrum(_ on: Bool) {
+        spectrumEnabled = on
+        if savesPreferences { UserDefaults.standard.set(on,forKey:"spectrumEnabled") }
+        systemTap?.stop(); systemTap = nil
+        syncSystemMeters()
+    }
+    func setCompact(_ on: Bool) {
+        compactMode = on
+        if savesPreferences { UserDefaults.standard.set(on,forKey:"compactMode") }
+    }
+    func setLeveling(_ on: Bool) {
+        leveling = on
+        if savesPreferences { UserDefaults.standard.set(on,forKey:"leveling") }
+        refresh()
+    }
+    private func storeMemory() {
+        if savesPreferences, let data = try? JSONEncoder().encode(memory) {
+            UserDefaults.standard.set(data, forKey:"deviceMemory")
+        }
+    }
+    func rememberDevices(_ on: Bool) {
+        memory.enabled = on
+        if on, let uid = currentOutputUID { memory.snapshots[uid] = beforeCall ?? settings }
+        storeMemory()
+    }
+    func bindProfile(_ name: String?, calls: Bool) {
+        if calls { memory.onCall = name }
+        else if let uid = currentOutputUID { memory.bindings[uid] = name }
+        storeMemory()
+    }
+
+    // Apply only app effects and levels automatically. Global device EQ stays device-specific.
+    func transition(to uid: String?, calling: Bool) {
+        guard let uid else { return }
+        let changed = uid != previousDevice
+        guard changed || calling != inCall else { return }
+        var base = beforeCall ?? settings
+        if changed {
+            if memory.enabled, let prior = previousDevice {
+                memory.snapshots[prior] = base
+                storeMemory()
+            }
+            let bound = profiles.first { $0.name == memory.bindings[uid] }
+            if let saved = bound?.settings ?? (memory.enabled ? memory.snapshots[uid] : nil) {
+                base = DeviceMemory.merge(saved,into:base)
+            }
+            previousDevice = uid
+        }
+        inCall = calling
+        beforeCall = nil
+        var next = base
+        if calling, let profile = profiles.first(where: { $0.name == memory.onCall }) {
+            beforeCall = base
+            next = DeviceMemory.merge(profile.settings,into:base)
+        }
+        // Preserve mutes set or cleared during a call as well.
+        next = DeviceMemory.merge(next,into:settings)
+        if next != settings {
+            settings = next
+            activeProfileName = nil
+            if savesPreferences, let data = try? JSONEncoder().encode(base) {
+                UserDefaults.standard.set(data,forKey:"settings")
+            }
+        }
+    }
+
+    func toggleEQComparison(_ id: String) {
+        if id == Self.systemEQID {
+            updateSystemEQ { if $0.eqShaped { $0.eqOff = $0.eqOn ? true : nil } }
+        } else {
+            update(id) { if $0.eqShaped { $0.eqOff = $0.eqOn ? true : nil } }
+        }
+    }
     @Published private(set) var waitForDevice = false
     @Published private(set) var duckingEnabled = false
     @Published private(set) var duckingActive = false
@@ -350,6 +433,12 @@ final class Mixer: ObservableObject {
                let saved = try? JSONDecoder().decode([QuickProfile].self, from: data) {
                 profiles = saved
             }
+            if let data = d.data(forKey:"deviceMemory"), let saved = try? JSONDecoder().decode(DeviceMemory.self,from:data) {
+                memory = saved
+            }
+            spectrumEnabled = d.bool(forKey:"spectrumEnabled")
+            compactMode = d.bool(forKey:"compactMode")
+            leveling = d.bool(forKey:"leveling")
             cleanAudio = d.bool(forKey: "cleanAudio")
             waitForDevice = d.bool(forKey: "waitForDevice")
             duckingEnabled = d.bool(forKey: "duckingEnabled")
@@ -374,6 +463,19 @@ final class Mixer: ObservableObject {
         }
         if pid == nil {
             configureHotkeys()
+            wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName:NSWorkspace.didWakeNotification,object:nil,queue:.main) { [weak self] _ in
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.8) { [weak self] in
+                    guard let self else { return }
+                    let visible = self.metering
+                    self.setMetering(false)
+                    self.taps.values.forEach { $0.stop() }
+                    self.taps.removeAll()
+                    self.systemEQTap?.stop(); self.systemEQTap = nil
+                    self.refresh()
+                    if visible { self.setMetering(true) }
+                }
+            }
         }
         refresh()
     }
@@ -488,7 +590,9 @@ final class Mixer: ObservableObject {
         // Auto-ducking detection: if any call/comm app is playing audio, smoothly duck non-comm media apps to 25%.
         let commPlaying = apps.contains { Mixer.commBundleIDs.contains($0.id) && $0.isPlaying }
         if commPlaying { lastCommAudio = now }
-        let shouldDuck = duckingEnabled && (commPlaying || now.timeIntervalSince(lastCommAudio) < 2.0)
+        let calling = commPlaying || now.timeIntervalSince(lastCommAudio) < 2.0
+        transition(to: currentOutputUID, calling: calling)
+        let shouldDuck = duckingEnabled && calling && beforeCall == nil
         if shouldDuck != duckingActive { duckingActive = shouldDuck }
 
         for app in apps { apply(app.id) }
@@ -540,7 +644,18 @@ final class Mixer: ObservableObject {
         if !s.muted { timedMutes.removeValue(forKey: id) }
         settings[id] = s == AppSetting() ? nil : s
         activeProfileName = nil
-        if !isPreview, alwaysShowPID == nil, let data = try? JSONEncoder().encode(settings) { UserDefaults.standard.set(data, forKey: "settings") }
+        if beforeCall != nil {
+            var baseline = beforeCall?[id] ?? AppSetting()
+            baseline.muted = s.muted
+            baseline.deviceUID = s.deviceUID
+            beforeCall?[id] = baseline == AppSetting() ? nil : baseline
+        }
+        let persistent = beforeCall ?? settings
+        if memory.enabled, let uid = previousDevice ?? currentOutputUID {
+            memory.snapshots[uid] = persistent
+            storeMemory()
+        }
+        if savesPreferences, let data = try? JSONEncoder().encode(persistent) { UserDefaults.standard.set(data, forKey: "settings") }
         let previous = taps[id]
         apply(id)
         if previous !== taps[id] { syncSystemEQTap() }
@@ -701,6 +816,9 @@ final class Mixer: ObservableObject {
     }
 
     func deleteProfile(_ name: String) {
+        memory.bindings = memory.bindings.filter { $0.value != name }
+        if memory.onCall == name { memory.onCall = nil }
+        storeMemory()
         profiles.removeAll { $0.name == name }
         if activeProfileName == name { activeProfileName = nil }
         storeProfiles()
@@ -899,7 +1017,8 @@ final class Mixer: ObservableObject {
         guard !isPreview else { return }
         let s = setting(id)
         let ducked = isDucked(id)
-        guard let app = apps.first(where: { $0.id == id }), app.isRunning, (!s.isNeutral || (ducked && app.isPlaying)) else {
+        let level = leveling && !Mixer.commBundleIDs.contains(id)
+        guard let app = apps.first(where: { $0.id == id }), app.isRunning, (!s.isNeutral || ((ducked || level) && app.isPlaying)) else {
             if let t = taps.removeValue(forKey: id) { t.stop(); syncSystemMeters() }
             if let app = apps.first(where: { $0.id == id }) { syncMeter(app) }
             return
@@ -910,8 +1029,9 @@ final class Mixer: ObservableObject {
             if waiting(s) { taps[id]?.configure(RenderSettings(gain: 0)) }
             return
         }
-        let plan = Mixer.plan(s, device: systemEQByDevice[uid] ?? SystemEQSetting(),
+        var plan = Mixer.plan(s, device: systemEQByDevice[uid] ?? SystemEQSetting(),
                               clean: cleanAudio, ducked: ducked, waiting: waiting(s))
+        plan.level = level
         let wantAU = s.auActive ? s.auEffect : nil
         if let t = taps[id], t.deviceUID == uid, t.objects == app.objects,
            t.auProcessor?.descriptor == wantAU, !t.rateChanged {
@@ -922,7 +1042,7 @@ final class Mixer: ObservableObject {
         meterTaps.removeValue(forKey: id)?.stop()
         taps[id] = makeTap(id, app.name) {
             try AppTap(objects: app.objects, deviceUID: uid, gain: plan.gain, chain: plan.chain,
-                                  balance: plan.balance, compressor: plan.compressor, auDescriptor: wantAU, auParams: s.auParams ?? [:])
+                                  balance: plan.balance, compressor: plan.compressor, level: plan.level, auDescriptor: wantAU, auParams: s.auParams ?? [:])
         }
         syncSystemMeters()
     }
@@ -974,7 +1094,7 @@ final class Mixer: ObservableObject {
                 systemTap?.stop()
                 systemExcluded = excluded
                 systemTap = makeTap("system-meter", L("Çıkış")) {
-                    try AppTap(objects: [], deviceUID: nil, gain: 1, global: true, excluding: excluded)
+                    try AppTap(objects: [], deviceUID: nil, gain: 1, global: true, excluding: excluded, spectrum: spectrumEnabled)
                 }
             }
             let defaultInKind = inputs.first { $0.id == defaultInput }?.kind
@@ -1050,6 +1170,7 @@ final class Mixer: ObservableObject {
 @MainActor
 final class Meters: ObservableObject {
     @Published private(set) var limiting: Set<String> = []
+    @Published private(set) var spectrum: [Float] = []
     private var limitUntil: [String: Date] = [:]
     @Published private(set) var levels: [String: Float] = [:]
     @Published private(set) var system: Float = 0
@@ -1066,6 +1187,7 @@ final class Meters: ObservableObject {
     static func preview(_ levels: [String: Float], system: Float = 0, input: Float = 0, limiting: Set<String> = []) -> Meters {
         let m = Meters(mixer: nil)
         m.levels = levels
+        m.spectrum = (0..<SpectrumProbe.bands).map { i in Float(0.52 + 0.24*sin(Double(i)*1.7) + 0.2*cos(Double(i)*0.35)) }
         m.limiting = limiting
         m.system = system
         m.input = input
@@ -1087,7 +1209,7 @@ final class Meters: ObservableObject {
         guard let mixer, !mixer.isPreview else { return }
         timer?.invalidate(); timer = nil
         mixer.setMetering(false)
-        limiting = []; limitUntil = [:]
+        limiting = []; limitUntil = [:]; spectrum = []
         levels = [:]; system = 0; input = 0
         holds = [:]; systemHold = 0; inputHold = 0; holdAge = [:]
     }
@@ -1106,6 +1228,13 @@ final class Meters: ObservableObject {
 
     private func tick() {
         guard let mixer else { return }
+        if mixer.spectrumEnabled, let tap = mixer.systemTap {
+            let fresh = tap.spectrum?.read(rate:tap.sampleRate)
+            let values = (0..<SpectrumProbe.bands).map { i in
+                max(fresh?[i] ?? 0, i < spectrum.count ? spectrum[i] - 0.09 : 0)
+            }
+            if values != spectrum { spectrum = values }
+        } else if !spectrum.isEmpty { spectrum = [] }
         let peaks = mixer.takePeaks()
         var next: [String: Float] = [:]
         for app in mixer.apps {

@@ -26,6 +26,11 @@ var gate = CaptureGate()
 gate.failed("music", error: AppTap.Failure(step:"tap",status:OSStatus(kAudioDevicePermissionsError)), now:0)
 check((0..<1000).allSatisfy { !gate.allows("meter",now:Double($0)) } && !gate.allows("music",now:4000),
       "permission denial stops all automatic capture attempts")
+for step in ["aggregate", "ioproc", "start"] {
+    var later = CaptureGate()
+    later.failed("music", error: AppTap.Failure(step:step, status:OSStatus(kAudioDevicePermissionsError)), now:0)
+    check(!later.allows("meter", now:4000) && !later.allows("music", now:4000), "permission denial during " + step + " stops retries")
+}
 gate.reset()
 check(gate.allows("music",now:1), "manual retry reopens capture")
 gate.failed("music",error:AppTap.Failure(step:"start",status:OSStatus(kAudioHardwareBadDeviceError)),now:2)
@@ -237,6 +242,76 @@ MainActor.assumeIsolated {
     np.receive("stopped")
     check(!np.hasTrack && !np.playing, "explicit stop clears playback")
     check(NowPlaying.coverURL("http://i.scdn.co/a") == nil && NowPlaying.coverURL("https://i.scdn.co.example.org/a") == nil && NowPlaying.coverURL("https://i.scdn.co/a") != nil,"Spotify URL filtering")
+}
+let analyzer = SpectrumProbe()
+let sine = tone(48000, 1500, 0.45)
+sine.withUnsafeBufferPointer { input in
+    analyzer.push(input.baseAddress!,frames:512,stride:1)
+    check(analyzer.read(rate:48000) == nil, "spectrum waits for a full window")
+    analyzer.push(input.baseAddress!+512,frames:1536,stride:1)
+}
+let bins = analyzer.read(rate:48000) ?? []
+let bin = Int(log(1500.0/32)/log(20000.0/32)*Double(SpectrumProbe.bands))
+check(bins.count == SpectrumProbe.bands && bins[bin] == bins.max() && bins[bin] > 0.7,
+      "1500 Hz FFT lands in its frequency band")
+check(analyzer.read(rate:48000) == nil, "spectrum consumes each buffer once")
+let normal = StereoEngine(rate:48000)
+normal.publish(RenderSettings(gain:1,level:true))
+let normalized = process(normal,Array(repeating:0.6,count:144000),right:0.5)
+check(abs(normalized.0.last! - 0.1594)<0.01 && normalized.0.last! == normalized.1.last!*2,
+      "loud source leveled with stereo image intact")
+let quietEngine = StereoEngine(rate:48000)
+quietEngine.publish(RenderSettings(gain:0.6,level:true))
+check(abs(process(quietEngine,Array(repeating:0.03,count:96000)).0.last!-0.018)<1e-6,
+      "quiet source never boosted")
+let changes = StereoEngine(rate:48000)
+changes.publish(RenderSettings(gain:0.8))
+var last: Float = 0, maxJump: Float = 0, holes = 0
+let t0 = ProcessInfo.processInfo.systemUptime
+for block in 0..<500 {
+    if block%10 == 0 {
+        changes.publish(RenderSettings(gain:0.8,chain:EQChain(app:block%20 == 0 ? bass : EQ.flat, clean:true)))
+    }
+    let pcm = process(changes,Array(repeating:0.12,count:256)).0
+    if pcm.allSatisfy({ abs($0)<1e-6 }) { holes += 1 }
+    for sample in pcm { maxJump = max(maxJump,abs(sample-last)); last=sample }
+}
+print("500 changing EQ buffers, elapsed ms",(ProcessInfo.processInfo.systemUptime-t0)*1000,"max step",maxJump)
+check(holes == 0 && maxJump < 0.1, "no silent blocks or large EQ switching steps")
+MainActor.assumeIsolated {
+    let id = "music.test", d = Mixer.preview()
+    d.transition(to:"spk",calling:false)
+    d.update(id) { $0.gain = 0.6; $0.eq = bass }
+    d.rememberDevices(true)
+    d.transition(to:"buds",calling:false)
+    d.update(id) { $0.gain = 0.3; $0.eq = nil; $0.muted = true }
+    d.transition(to:"spk",calling:false)
+    check(d.setting(id).muted && d.setting(id).gain == 0.6 && d.setting(id).eq == bass, "output restores EQ and levels without unmuting")
+    d.transition(to:"buds",calling:false)
+    check(d.setting(id).gain == 0.3 && d.setting(id).eq == nil,"headphone settings recalled")
+    let pinned = AppSetting(gain:0.5,deviceUID:"dedicated")
+    check(DeviceMemory.merge([id:AppSetting()],into:[id:pinned])[id] == pinned,"explicit routes survive automation")
+    let m = Mixer.preview()
+    m.update(id) { $0.gain = 0.25; $0.eq = bass }
+    m.saveCurrentProfile("Calls")
+    m.bindProfile("Calls",calls:true)
+    m.update(id) { $0.gain = 0.75 }
+    m.transition(to:"spk",calling:true)
+    check(m.setting(id).gain == 0.25, "automatic profile during calls")
+    m.update(id) { $0.muted = true }
+    m.transition(to:"spk",calling:false)
+    check(m.setting(id).gain == 0.75 && m.setting(id).muted, "call restores previous layout and keeps mute")
+    m.bindProfile("Calls",calls:false)
+    m.transition(to:"other",calling:false)
+    m.transition(to:"spk",calling:false)
+    check(m.setting(id).gain == 0.25, "bound profile on output change")
+    m.toggleEQComparison(id)
+    check(!m.setting(id).eqActive && m.setting(id).eq == bass,"A retains the EQ curve")
+    m.toggleEQComparison(id)
+    check(m.setting(id).eqActive,"B restores active EQ")
+    m.update(NowPlaying.spotifyID) { $0.gain = 0.99 }
+    check(m.spotifyScroll(0.04) == 100 && m.spotifyScroll(-0.04) == 96, "notch gesture cannot enter boost")
+    check(EQ.headphonePresets.contains { $0.name.hasPrefix("AirPods Pro 3") && $0.gains.count == EQ.bands }, "AirPods Pro 3 listening preset")
 }
 print(checks, "checks,", failures, "failures")
 exit(failures == 0 ? 0 : 1)

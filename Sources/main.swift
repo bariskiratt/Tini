@@ -229,6 +229,23 @@ if let i = args.firstIndex(of: "--selftest"), args.count > i + 2, let pid = Int3
     exit(0)
 }
 
+#if canImport(Sparkle)
+// Validate the installed bundle before publishing. No mixer or audio permissions.
+if args.contains("--verify-updater") {
+    do {
+        try MainActor.assumeIsolated {
+            _ = NSApplication.shared
+            try Updates.validateConfiguration()
+        }
+        print("PASS Sparkle updater initialization")
+        exit(0)
+    } catch {
+        print("Updater initialization failed: ", error)
+        exit(1)
+    }
+}
+#endif
+
 // Snapshot: `Tini --snapshot <dir> [--lang en|tr]` renders the real Panel and floating EQ window with fake data to PNGs (light + dark).
 if let i = args.firstIndex(of: "--snapshot"), args.count > i + 1 {
     let dir = args[i + 1]
@@ -290,11 +307,16 @@ if let i = args.firstIndex(of: "--snapshot"), args.count > i + 1 {
 
             let quality = Mixer.preview()
             quality.setCleanAudio(true)
+            quality.setSpectrum(true)
             quality.setWaitForDevice(true)
             quality.update("com.apple.Safari") { $0.deviceUID = "disconnected" }
             let qualityMeters = Meters.preview(levels.filter { $0.key != "com.apple.Safari" },
                                                 system: 0.8, input: 0.46, limiting: ["com.spotify.client"])
             snap(Panel().environmentObject(quality).environmentObject(qualityMeters), name: "quality-\(suffix)", look: look)
+
+            quality.setCompact(true)
+            quality.setSpectrum(false)
+            snap(Panel().environmentObject(quality).environmentObject(qualityMeters), name: "compact-\(suffix)", look: look)
 
             let mExpanded = Mixer.preview(expanded: "com.spotify.client")
             snap(Panel().environmentObject(mExpanded).environmentObject(meters), name: "expanded-\(suffix)", look: look)
